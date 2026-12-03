@@ -9,10 +9,16 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.18.0';
+  static const String current = '1.18.1';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.18.1',
+      [
+        '豆瓣匹配修正：评分取 rate/star、年份取 release_year、简介取短评（原来取错了字段，导致豆瓣候选没有评分和简介）',
+      ],
+    ),
     (
       '1.18.0',
       [

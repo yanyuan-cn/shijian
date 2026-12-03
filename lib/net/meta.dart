@@ -609,6 +609,7 @@ class _Douban implements MetaProvider {
       String? note;
       String? cover = (m['img'] ?? '').toString();
       String? creator;
+      String? year;
       try {
         final d = await MetaService._dio
             .get('https://movie.douban.com/j/subject_abstract',
@@ -616,15 +617,18 @@ class _Douban implements MetaProvider {
             .timeout(const Duration(seconds: 6));
         final s = (d.data is Map) ? d.data['subject'] : null;
         if (s is Map) {
-          final rt = s['rating'];
-          if (rt is Map && rt['value'] != null) {
-            rating = '${rt['value']}';
+          // 实测字段名：rate（"8.8" 字符串）/ star（4.5）/ release_year /
+          // short_comment.content / directors[].name；没有 rating/intro/pic。
+          final rate = s['rate'] ?? s['star'];
+          if (rate != null && '$rate'.isNotEmpty && '$rate' != '0') {
+            rating = '$rate';
           }
-          note = (s['intro'] ?? '').toString().trim();
-          final pic = s['pic'];
-          if (pic is Map && (pic['large'] ?? pic['normal']) != null) {
-            cover = '${pic['large'] ?? pic['normal']}';
+          final sc = s['short_comment'];
+          if (sc is Map && (sc['content'] ?? '').toString().trim().isNotEmpty) {
+            note = (sc['content'] ?? '').toString().trim();
           }
+          final ry = s['release_year'];
+          if (ry != null && '$ry'.isNotEmpty) year = '${'$ry'}';
           final dirs = s['directors'];
           if (dirs is List && dirs.isNotEmpty) {
             creator = dirs
@@ -639,7 +643,7 @@ class _Douban implements MetaProvider {
         id: sid,
         title: title,
         creator: creator ?? (m['sub_title'] ?? '').toString().trim(),
-        year: _yearOf((m['year'] ?? '').toString()),
+        year: _yearOf(year ?? (m['year'] ?? '').toString()),
         rating: rating,
         note: (note == null || note.isEmpty) ? null : note,
         coverUrl: (cover == null || cover.isEmpty) ? null : cover,
