@@ -9,10 +9,19 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.23.1';
+  static const String current = '1.24.0';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.24.0',
+      [
+        '播放器换回开源内核（media_kit / mpv）：倍速、全屏手势、拖动都回来了，进度按文件记住，下次接着看',
+        '海报墙里点开电影/剧集，「播放」直接走引擎：自动在网盘里按片名找片源，找到就开始播，不用先进网盘页',
+        '自动把夸克驱动的清晰度调到最高（4k/2k），画质差的问题从源头解决',
+        '找不到片源时明确告诉你「网盘里没找到某某的片源」，不再干等',
+      ],
+    ),
     (
       '1.23.1',
       [

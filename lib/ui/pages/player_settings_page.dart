@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:api/api.dart' hide Media;
 import 'package:media_kit/media_kit.dart';
@@ -437,29 +439,71 @@ class _EngineBrowserPageState extends State<EngineBrowserPage> {
   }
 }
 
-/// 最小播放器：证明引擎给的地址能播
+/// 引擎播放器（media_kit / libmpv，开源）
+///
+/// 用 mpv 解码：原画直链能直接放，HLS 转码流也放得动；播放控制用 media_kit 自带的
+/// AdaptiveVideoControls（手势进度、全屏、倍速都在里面）。
+/// 进度按 [fid] 存在本地，回到详情页能看到看到哪了。
 class EnginePlayerPage extends StatefulWidget {
-  const EnginePlayerPage({super.key, required this.title, required this.url});
+  const EnginePlayerPage({
+    super.key,
+    required this.title,
+    required this.url,
+    this.fid,
+    this.startAt,
+  });
 
   final String title;
   final String url;
+  final String? fid;
+  final Duration? startAt;
 
   @override
   State<EnginePlayerPage> createState() => _EnginePlayerPageState();
 }
 
 class _EnginePlayerPageState extends State<EnginePlayerPage> {
-  late final Player _player = Player();
+  late final Player _player = Player(
+    configuration: const PlayerConfiguration(
+      title: '拾间',
+      bufferSize: 32 * 1024 * 1024,
+    ),
+  );
   late final VideoController _controller = VideoController(_player);
+  Timer? _ticker;
+  bool _seeked = false;
+
+  String get _key => 'pos:${widget.fid ?? widget.url}';
 
   @override
   void initState() {
     super.initState();
     _player.open(Media(widget.url));
+    _player.setRate(Settings.getDouble('playerRate') ?? 1.0);
+    _player.stream.duration.listen((d) {
+      if (_seeked || d <= Duration.zero) return;
+      _seeked = true;
+      final saved = Settings.getInt(_key) ?? 0;
+      final start = widget.startAt?.inSeconds ?? saved;
+      if (start > 5 && start < d.inSeconds - 10) {
+        _player.seek(Duration(seconds: start));
+      }
+    });
+    _ticker = Timer.periodic(const Duration(seconds: 5), (_) => _save());
+    _player.stream.completed.listen((done) {
+      if (done) _save();
+    });
+  }
+
+  void _save() {
+    final p = _player.state.position.inSeconds;
+    if (p > 0) Settings.setInt(_key, p);
   }
 
   @override
   void dispose() {
+    _save();
+    _ticker?.cancel();
     _player.dispose();
     super.dispose();
   }
@@ -472,6 +516,38 @@ class _EnginePlayerPageState extends State<EnginePlayerPage> {
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         title: Text(widget.title, maxLines: 1),
+        actions: [
+          IconButton(
+            tooltip: '倍速',
+            icon: const Icon(Icons.speed),
+            onPressed: () async {
+              final r = await showModalBottomSheet<double>(
+                context: context,
+                backgroundColor: C.panel,
+                builder: (_) => SafeArea(
+                  child: Wrap(
+                    children: [
+                      for (final v in const [0.75, 1.0, 1.25, 1.5, 2.0])
+                        ListTile(
+                          title: Text('$v×',
+                              style: const TextStyle(color: C.text, fontSize: 14)),
+                          trailing: (Settings.getDouble('playerRate') ?? 1.0) == v
+                              ? const Icon(Icons.check, color: C.accent, size: 18)
+                              : null,
+                          onTap: () => Navigator.of(context).pop(v),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+              if (r != null) {
+                await Settings.setDouble('playerRate', r);
+                await _player.setRate(r);
+                if (mounted) setState(() {});
+              }
+            },
+          ),
+        ],
       ),
       body: Center(child: Video(controller: _controller)),
     );

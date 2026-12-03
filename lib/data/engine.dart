@@ -110,6 +110,105 @@ class Engine {
     }
   }
 
+  static int? _quarkId;
+
+  /// 缓存的夸克驱动 id
+  static Future<int?> quarkId() async {
+    if (_quarkId != null) return _quarkId;
+    _quarkId = await ensureQuark();
+    return _quarkId;
+  }
+
+  /// 把驱动设成「最高清晰度」：夸克默认给的是转码流，不指定就会拿到低分辨率。
+  /// 不同驱动字段名不一样，这里做通用探测，能设就设，设不了就跳过。
+  static Future<void> boostQuality(int driverId) async {
+    try {
+      final s = await Api.driverSettingQueryById(driverId);
+      final next = <String, dynamic>{};
+      for (final e in s.entries) {
+        final k = e.key.toLowerCase();
+        if (!k.contains('resolution') && !k.contains('clarity') && !k.contains('quality')) {
+          continue;
+        }
+        final v = e.value;
+        if (v is String) {
+          next[e.key] = '4k';
+        } else if (v is List) {
+          final opts = v.map((x) => '$x').toList();
+          for (final want in const ['4k', '2k', 'super', 'high', 'origin']) {
+            if (opts.contains(want)) {
+              next[e.key] = want;
+              break;
+            }
+          }
+        }
+      }
+      if (next.isEmpty) return;
+      final merged = <String, dynamic>{...s, ...next};
+      await Api.driverSettingUpdateById(driverId, merged);
+    } catch (e) {
+      lastError = '设置清晰度失败：$e';
+    }
+  }
+
+  /// 列到指定深度（1 = 根 + 一层子目录），用来在海报墙里按名字找片。
+  static Future<List<DriverFile>> deepList(int driverId, {int depth = 1}) async {
+    final out = <DriverFile>[];
+    final roots = await list(driverId, '');
+    for (final f in roots) {
+      out.add(f);
+      if (depth > 0 && f.type == FileType.folder) {
+        final sub = await list(driverId, f.id);
+        for (final s in sub) {
+          out.add(s);
+          if (depth > 1 && s.type == FileType.folder) {
+            out.addAll(await list(driverId, s.id));
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  static List<DriverFile>? _cache;
+  static DateTime? _cacheAt;
+
+  /// 按片名找可播文件（缓 5 分钟，避免每次点都全量列目录）
+  static Future<DriverFile?> findPlayable(String title) async {
+    final id = await quarkId();
+    if (id == null) return null;
+    final now = DateTime.now();
+    if (_cache == null || _cacheAt == null || now.difference(_cacheAt!) > const Duration(minutes: 5)) {
+      _cache = await deepList(id);
+      _cacheAt = now;
+    }
+    final key = _like(title);
+    DriverFile? loose;
+    for (final f in _cache!) {
+      if (f.type != FileType.file) continue;
+      if (f.url == null) continue;
+      final n = _like(f.name);
+      if (key.isEmpty || n.isEmpty) continue;
+      if (n.contains(key) || key.contains(n)) return f;
+      if (loose == null && _share2(n, key)) loose = f;
+    }
+    return loose;
+  }
+
+  static String _like(String s) => s
+      .replaceAll(RegExp(r'[\s·・\-_:：，,。.（）()\[\]【】、！!？?]'), '')
+      .replaceAll(RegExp(r'(19|20)\d{2}'), '')
+      .toLowerCase();
+
+  /// 至少有 2 个连续字相同，避免误配
+  static bool _share2(String a, String b) {
+    if (a.length < 4 || b.length < 4) return false;
+    for (var i = 0; i + 1 < a.length; i++) {
+      if (b.contains(a.substring(i, i + 2))) return true;
+    }
+    return false;
+  }
+
   static Future<void> setTmdbKey(String key) async {
     if (!await init()) return;
     try {

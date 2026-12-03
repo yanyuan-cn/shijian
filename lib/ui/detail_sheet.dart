@@ -9,16 +9,17 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/model.dart';
 import '../data/app_state.dart';
 import '../data/cloud_index.dart';
+import '../data/engine.dart';
 import '../platform/image_out.dart';
 import 'form/item_form.dart';
 import 'pages/player_page.dart';
+import 'pages/player_settings_page.dart';
 import 'kit.dart';
 import 'reader/reader_page.dart';
 import 'sections/book_detail.dart';
 import 'theme.dart';
 
-Future<void> showItemSheet(BuildContext context, Item item) {
-  return showModalBottomSheet<void>(
+Future<void> showItemSheet(BuildContext context, Item item) {  return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
@@ -440,16 +441,9 @@ class _ItemSheet extends StatelessWidget {
     if (it.type == ST.link && it.sourceUrl != null) {
       btns.add(_primary('打开链接', () => _open(context, it.sourceUrl!)));
     }
-    // 影视：网盘里有资源就能直接播（取直链 → media_kit 播放，进度回写本条）
+    // 影视：直接用引擎播（夸克的体积上限/转码/防盗链都由引擎处理）
     if (it.type == ST.movie || it.type == ST.tv) {
-      final hits = CloudIndex.matchFor(it.title,
-          year: int.tryParse(it.year ?? ''), season: null);
-      // 有没有资源都放一个「播放」：没资源时播放页会提示去网盘扫目录，
-      // 这样海报墙点进来的用户不会以为「这个软件不能播」。
-      btns.add(_primary(hits.isEmpty ? '播放（未找到资源）' : '播放', () {
-        Navigator.pop(context);
-        PlayerPage.open(context, it);
-      }));
+      btns.add(_primary('播放', () => _playWithEngine(context, it)));
     }
     if (it.type == ST.pic) {
       btns.add(_primary('原图', () => showImageViewer(context, [it], 0)));
@@ -570,5 +564,70 @@ class SectionSpecView {
       chips,
       rows,
     );
+  }
+}
+
+/// 用网盘引擎播放：找片源 → 取地址 → 交给 mpv（media_kit）放
+Future<void> _playWithEngine(BuildContext context, Item it) async {
+  final hint = ValueNotifier<String>('正在找片源…');
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => AlertDialog(
+      backgroundColor: C.panel,
+      content: Row(
+        children: [
+          const SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: ValueListenableBuilder<String>(
+              valueListenable: hint,
+              builder: (_, v, __) => Text(v,
+                  style: const TextStyle(color: C.text2, fontSize: 13)),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  try {
+    final id = await Engine.quarkId();
+    if (id == null) {
+      if (context.mounted) Navigator.of(context).pop();
+      if (context.mounted) {
+        toast(context, Engine.lastError ?? '网盘引擎没起来，去「影视播放设置」看看');
+      }
+      return;
+    }
+    await Engine.boostQuality(id);
+    hint.value = '正在取播放地址…';
+    final f = await Engine.findPlayable(it.title);
+    if (context.mounted) Navigator.of(context).pop();
+    if (f == null || f.url == null) {
+      if (context.mounted) {
+        toast(context, '网盘里没找到「${it.title}」的片源');
+      }
+      return;
+    }
+    if (!context.mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => EnginePlayerPage(
+          title: it.title,
+          url: f.url.toString(),
+          fid: f.id,
+        ),
+      ),
+    );
+  } catch (e) {
+    if (context.mounted) Navigator.of(context).pop();
+    if (context.mounted) toast(context, '播放失败：$e');
+  } finally {
+    hint.dispose();
   }
 }
