@@ -159,8 +159,33 @@ class QuarkApi {
   }
 
   /// 取播放直链（有效期很短，播放前现取）。
-  /// 失败时抛 [QuarkError]，message 里带服务端给的原因，方便界面直接显示。
+  ///
+  /// 顺序：
+  /// 1. 官方直链 `file/download` —— 免费账号对**单文件体积**有上限，
+  ///    超了会返回 `download file size limit[...]`，这时候往下走；
+  /// 2. 网页播放器的转码接口 `file/play` —— 返回 m3u8，不占直链额度，
+  ///    体积不受限（画质会被压）。
+  ///
+  /// 全都失败时抛 [QuarkError]，带上最有信息量的那条服务端原话。
   static Future<String> fetchPlaybackUrl(String fid) async {
+    String? directErr;
+    try {
+      final u = await _directUrl(fid);
+      if (u.isNotEmpty) return u;
+    } on QuarkError catch (e) {
+      directErr = e.message;
+    } catch (e) {
+      directErr = '$e';
+    }
+    // 直链拿不到（多半是超体积限制）→ 试转码播放
+    final hls = await _playUrl(fid);
+    if (hls != null && hls.isNotEmpty) return hls;
+    throw QuarkError(directErr ??
+        '取不到播放地址：这台设备上没有可用的播放方式');
+  }
+
+  /// 直链
+  static Future<String> _directUrl(String fid) async {
     Object? lastErr;
     for (final host in const ['drive-pc.quark.cn', 'drive.quark.cn']) {
       try {
@@ -185,7 +210,6 @@ class QuarkApi {
           final u = '${list.first['download_url'] ?? ''}'.trim();
           if (u.isNotEmpty && u != 'null') return u;
         }
-        // 走到这里说明服务端没给 URL，把它的原话带出去
         lastErr = msg.isNotEmpty
             ? msg
             : (code == 0 ? '服务端没返回下载地址（可能没有直链额度）' : 'code=$code');
@@ -194,6 +218,58 @@ class QuarkApi {
       }
     }
     throw QuarkError('$lastErr');
+  }
+
+  /// 转码播放（m3u8）。夸克网页播放器走的就是这套，免费账号也能放超大文件。
+  static Future<String?> _playUrl(String fid) async {
+    for (final host in const ['drive-pc.quark.cn', 'drive.quark.cn']) {
+      for (final path in const [
+        '/1/clouddrive/file/play',
+        '/1/clouddrive/file/transcode',
+      ]) {
+        try {
+          final r = await _dio().get(
+            'https://$host$path',
+            queryParameters: {
+              'pr': 'ucpro',
+              'fr': 'pc',
+              'fid': fid,
+              'uc_param_str': '',
+            },
+            options: Options(validateStatus: (s) => true),
+          );
+          final data = r.data;
+          if (data is! Map) continue;
+          final d = data['data'];
+          // 常见形态：data.video_list[0].play_url / data.play_url / data.url
+          if (d is Map) {
+            final vl = d['video_list'];
+            if (vl is List && vl.isNotEmpty) {
+              final first = vl.first;
+              if (first is Map) {
+                final pi = first['video_info'];
+                final cand = [
+                  first['play_url'],
+                  first['url'],
+                  if (pi is Map) pi['play_url'],
+                ];
+                for (final c in cand) {
+                  final s = '$c'.trim();
+                  if (s.startsWith('http')) return s;
+                }
+              }
+            }
+            for (final c in [d['play_url'], d['url'], d['m3u8']]) {
+              final s = '$c'.trim();
+              if (s.startsWith('http')) return s;
+            }
+          }
+        } catch (_) {
+          // 换下一个接口
+        }
+      }
+    }
+    return null;
   }
 
   /// 兼容旧调用：失败返回 null。

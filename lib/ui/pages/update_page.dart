@@ -9,10 +9,19 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.19.1';
+  static const String current = '1.20.0';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.20.0',
+      [
+        '网盘资源按文件夹收成一条：一个文件夹 = 一部片，点进去选集，不再把每集拆成单独一条',
+        '播放加了一级降级：直链被夸克的「单文件体积限制」挡住时，自动改走转码播放（m3u8），大文件也能放',
+        '转码播放画质会被压，属正常现象；直链能用时仍然优先直链',
+        '资源条目标题优先用文件夹名，文件名是 01.mkv / 正片.mkv 时不会再把标题弄成乱码',
+      ],
+    ),
     (
       '1.19.1',
       [

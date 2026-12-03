@@ -95,10 +95,10 @@ class _QuarkPageState extends State<QuarkPage> {
             const SizedBox(height: 12),
             _card(
               title: '扫到的资源',
-              sub: '点「播放」直接看；没入库的点「入库」会顺手建一条收藏',
+              sub: '一个文件夹算一部片；点进去选集，或直接播第一集',
               child: Column(
                 children: [
-                  for (final e in CloudIndex.all.take(60)) _entryTile(e),
+                  for (final w in CloudIndex.works().take(60)) _workTile(w),
                 ],
               ),
             ),
@@ -138,6 +138,141 @@ class _QuarkPageState extends State<QuarkPage> {
     final mb = bytes / 1024 / 1024;
     if (mb >= 1024) return '${(mb / 1024).toStringAsFixed(1)} GB';
     return '${mb.toStringAsFixed(0)} MB';
+  }
+
+  /// 一部作品一行：标题 + 集数/体积 + 「进去」。
+  Widget _workTile(CloudWork w) {
+    final matched = w.files.map(_matchItem).firstWhere(
+          (m) => m != null,
+          orElse: () => null,
+        );
+    final bits = <String>[
+      w.isTv ? '剧集' : '电影',
+      if (w.year != null) '${w.year}',
+      w.files.length > 1 ? '${w.files.length} 个文件' : _sizeText(w.totalSize),
+      if (matched != null) '已关联「${matched.title}」',
+    ]..removeWhere((s) => s.isEmpty);
+    return InkWell(
+      onTap: _busy ? null : () => _openWork(w, matched),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(w.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 2),
+                  Text(bits.join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: T.small),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right, size: 18, color: C.text3),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 打开一部作品：列出它下面的文件，可逐集播放 / 关联入库。
+  Future<void> _openWork(CloudWork w, Item? matched) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: C.panel,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 6),
+              child: Text(w.title,
+                  style: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w700)),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Text(
+                [
+                  w.isTv ? '剧集' : '电影',
+                  if (w.year != null) '${w.year}',
+                  '${w.files.length} 个文件',
+                  _sizeText(w.totalSize),
+                ].where((s) => s.isNotEmpty).join(' · '),
+                style: T.small,
+              ),
+            ),
+            const SizedBox(height: 8),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.5),
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                children: [
+                  for (final f in w.files)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(f.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13)),
+                      subtitle: Text(
+                        [
+                          if (f.episode != null) '第 ${f.episode} 集',
+                          _sizeText(f.size),
+                        ].where((s) => s.isNotEmpty).join(' · '),
+                        style: T.small,
+                      ),
+                      trailing: TextButton(
+                        onPressed: _busy ? null : () => _playEntry(f),
+                        child: const Text('播放'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 14),
+              child: Row(
+                children: [
+                  if (matched == null)
+                    FilledButton(
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              Navigator.pop(ctx);
+                              await _importEntry(w.first);
+                            },
+                      child: const Text('整部入库'),
+                    ),
+                  if (matched != null)
+                    FilledButton(
+                      onPressed: _busy
+                          ? null
+                          : () {
+                              Navigator.pop(ctx);
+                              _playEntry(w.first);
+                            },
+                      child: const Text('播放'),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _entryTile(CloudEntry e) {

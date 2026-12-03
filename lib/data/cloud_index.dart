@@ -195,6 +195,46 @@ class CloudIndex {
     return out;
   }
 
+  /// 按「作品」聚合：同一个文件夹下的多个视频算一部（文件夹=作品，文件=分集/版本）。
+  /// 文件夹里只有一个视频也照样是一条。这样网盘页/海报墙看到的是一部片，而不是一堆散文件。
+  static List<CloudWork> works() {
+    final map = <String, List<CloudEntry>>{};
+    for (final e in all) {
+      final k = e.dirKey ?? e.key;
+      map.putIfAbsent(k, () => <CloudEntry>[]).add(e);
+    }
+    final out = <CloudWork>[];
+    for (final entry in map.entries) {
+      final files = entry.value
+        ..sort((a, b) => (a.episode ?? 0).compareTo(b.episode ?? 0));
+      final first = files.first;
+      out.add(CloudWork(
+        key: entry.key,
+        title: first.dirTitle ?? first.title,
+        isTv: files.any((f) => f.isTv) || files.length > 1,
+        year: first.year,
+        season: first.season,
+        dirName: first.dirName,
+        files: files,
+      ));
+    }
+    out.sort((a, b) => a.title.compareTo(b.title));
+    return out;
+  }
+
+  /// 给某部作品找文件（按作品标题匹配，含父文件夹名兜底）。
+  static CloudWork? workFor(String title, {int? year}) {
+    final key = _norm(title);
+    if (key.isEmpty) return null;
+    for (final w in works()) {
+      final wk = _norm(w.title);
+      if (wk == key || wk.contains(key) || key.contains(wk)) {
+        if (year == null || w.year == null || w.year == year) return w;
+      }
+    }
+    return null;
+  }
+
   /// 剧集：取「已看集数之后」的那一集，没有就回到第一集。
   static CloudEntry? nextEpisode(String title, int? season, int seenEps,
       {int? year}) {
@@ -263,4 +303,30 @@ class CloudEntry {
         'dir': dirName,
         'dirTitle': dirTitle,
       };
+}
+
+/// 一部「作品」：一个网盘文件夹（或一个孤立视频）。
+class CloudWork {
+  CloudWork({
+    required this.key,
+    required this.title,
+    required this.isTv,
+    required this.files,
+    this.year,
+    this.season,
+    this.dirName,
+  });
+
+  final String key;
+  final String title;
+  final bool isTv;
+  final List<CloudEntry> files;
+  final int? year;
+  final int? season;
+  final String? dirName;
+
+  int get totalSize => files.fold(0, (s, f) => s + f.size);
+
+  /// 文件夹里就一个视频，直接播它；多个就按集号排。
+  CloudEntry get first => files.first;
 }
