@@ -9,10 +9,17 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.17.0';
+  static const String current = '1.17.1';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.17.1',
+      [
+        '网盘登录：二维码过期不再卡住——补了夸克接口要的反爬参数，二维码 90 秒自动换一张，也可以点「换一张」',
+        '网盘登录：扫码确认后自动关闭并提示结果',
+      ],
+    ),
     (
       '1.17.0',
       [

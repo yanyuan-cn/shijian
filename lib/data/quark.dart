@@ -42,11 +42,18 @@ class QuarkApi {
 
   // ---------------- 扫码登录 ----------------
 
+  /// 夸克那两个接口都要带这三个反爬参数，否则 token 一签发就被当成过期。
+  static Map<String, dynamic> _anti() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return {'request_id': _rid(), '__dt': '$now', '__t': '$now'};
+  }
+
   /// ① 申请一个二维码 token；返回 (token, 二维码内容 url)。
+  /// 注意：token 有效期很短（约 2 分钟），超时要重新申请。
   static Future<(String, String)> qrToken() async {
     final r = await _dio(withCookie: false).get(
       'https://uop.quark.cn/cas/ajax/getTokenForQrcodeLogin',
-      queryParameters: {'client_id': '532', 'v': '1.2', 'request_id': _rid()},
+      queryParameters: {'client_id': '532', 'v': '1.2', ..._anti()},
     );
     final token = r.data['data']['members']['token'] as String;
     final url = 'https://su.quark.cn/4_eMHBJ?token=$token&client_id=532&ssb=weblogin';
@@ -61,7 +68,7 @@ class QuarkApi {
         'client_id': '532',
         'v': '1.2',
         'token': token,
-        'request_id': _rid(),
+        ..._anti(),
       },
     );
     final data = r.data;
@@ -69,6 +76,29 @@ class QuarkApi {
       return data['data']['members']['service_ticket'] as String?;
     }
     return null;
+  }
+
+  /// 二维码是否已经失效（需要重新申请）。夸克返回的 status 里 50004xxx 一带是失效。
+  static Future<bool> qrExpired(String token) async {
+    try {
+      final r = await _dio(withCookie: false).get(
+        'https://uop.quark.cn/cas/ajax/getServiceTicketByQrcodeToken',
+        queryParameters: {
+          'client_id': '532',
+          'v': '1.2',
+          'token': token,
+          ..._anti(),
+        },
+      );
+      final data = r.data;
+      if (data is! Map) return true;
+      final st = data['status'];
+      if (st == 2000000) return false;
+      final msg = '${data['message'] ?? ''}';
+      return st != 0 && (msg.contains('过期') || msg.contains('失效') || st != null);
+    } catch (_) {
+      return true;
+    }
   }
 
   /// ③ 用 ticket 换 cookie 并保存。

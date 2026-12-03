@@ -75,8 +75,7 @@ class _QuarkPageState extends State<QuarkPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('扫到的视频：${CloudIndex.count} 个',
-                      style: T.bodyDim),
+                  Text('扫到的视频：${CloudIndex.count} 个', style: T.bodyDim),
                   const SizedBox(height: 4),
                   Text('上次扫描：${_fmtTime(CloudIndex.scannedAt)}',
                       style: T.small),
@@ -88,6 +87,7 @@ class _QuarkPageState extends State<QuarkPage> {
           Text(
             '说明\n'
             '· 这里用的是夸克的网页接口（逆向），只在你自己的账号里用，别分享出去。\n'
+            '· 二维码两分钟就失效，失效了会自动换一张。\n'
             '· 播放走直链，直链几十分钟就过期，所以每次播放前现取。\n'
             '· 扫描会把「影视」目录（含一层子目录）里的视频按文件名解析成 标题/年份/集数，'
             '用来和收藏库里的片子对上。',
@@ -123,77 +123,24 @@ class _QuarkPageState extends State<QuarkPage> {
 
   Future<void> _login() async {
     setState(() => _busy = true);
-    String? token;
     try {
-      final (t, url) = await QuarkApi.qrToken();
-      token = t;
+      final ok = await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (_) => const _QrLoginDialog(),
+          ) ??
+          false;
       if (!mounted) return;
-      var done = false;
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setD) {
-            // 每 2 秒问一次扫没扫
-            Timer.periodic(const Duration(seconds: 2), (timer) async {
-              if (done) {
-                timer.cancel();
-                return;
-              }
-              try {
-                final ticket = await QuarkApi.pollTicket(t);
-                if (ticket == null) return;
-                final ok = await QuarkApi.loginWithTicket(ticket);
-                done = true;
-                timer.cancel();
-                if (ctx.mounted) Navigator.of(ctx).pop();
-                if (!mounted) return;
-                setState(() => _busy = false);
-                toast(context, ok ? '登录成功' : '登录失败，换一次再试');
-                if (ok) await _loadIndex();
-              } catch (_) {}
-            });
-            return AlertDialog(
-              backgroundColor: C.panel,
-              title: const Text('用夸克 App 扫码'),
-              content: SizedBox(
-                width: 240,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      color: Colors.white,
-                      padding: const EdgeInsets.all(10),
-                      child: QrImageView(
-                        data: url,
-                        size: 200,
-                        backgroundColor: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text('打开夸克 App → 扫一扫，扫完这里会自动关',
-                        style: T.small, textAlign: TextAlign.center),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    done = true;
-                    Navigator.of(ctx).pop();
-                  },
-                  child: const Text('取消'),
-                ),
-              ],
-            );
-          },
-        ),
-      );
+      if (ok) {
+        toast(context, '登录成功');
+        await _loadIndex();
+      } else {
+        toast(context, '没登录成功，可以再点一次');
+      }
     } catch (e) {
-      if (mounted) toast(context, '拿二维码失败：$e');
+      if (mounted) toast(context, '登录失败：$e');
     } finally {
-      if (mounted && _busy) setState(() => _busy = false);
-      token = null;
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -236,6 +183,129 @@ class _QuarkPageState extends State<QuarkPage> {
   Future<void> _logout() async {
     await QuarkApi.logout();
     if (mounted) setState(() {});
+  }
+}
+
+/// 扫码登录弹窗：自己管 token 的刷新（夸克的二维码大约 2 分钟就过期）。
+class _QrLoginDialog extends StatefulWidget {
+  const _QrLoginDialog();
+
+  @override
+  State<_QrLoginDialog> createState() => _QrLoginDialogState();
+}
+
+class _QrLoginDialogState extends State<_QrLoginDialog> {
+  String? _token;
+  String? _url;
+  String? _error;
+  Timer? _poll;
+  Timer? _refresh;
+  int _seq = 0;
+  bool _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _newQr();
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    _refresh?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _newQr() async {
+    if (_done) return;
+    final seq = ++_seq;
+    try {
+      final (token, url) = await QuarkApi.qrToken();
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        _token = token;
+        _url = url;
+        _error = null;
+      });
+      _poll?.cancel();
+      _poll = Timer.periodic(const Duration(seconds: 2), (_) => _pollOnce(seq));
+      _refresh?.cancel();
+      _refresh = Timer(const Duration(seconds: 90), _newQr);
+    } catch (e) {
+      if (mounted && seq == _seq) setState(() => _error = '拿二维码失败：$e');
+    }
+  }
+
+  Future<void> _pollOnce(int seq) async {
+    final token = _token;
+    if (_done || token == null || seq != _seq) return;
+    try {
+      final ticket = await QuarkApi.pollTicket(token);
+      if (ticket == null || !mounted || seq != _seq) return;
+      _done = true;
+      _poll?.cancel();
+      _refresh?.cancel();
+      final ok = await QuarkApi.loginWithTicket(ticket);
+      if (mounted) Navigator.of(context).pop(ok);
+    } catch (_) {
+      // 出错就当没扫到，下个周期再试
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: C.panel,
+      title: const Text('用夸克 App 扫码'),
+      content: SizedBox(
+        width: 250,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              color: Colors.white,
+              padding: const EdgeInsets.all(10),
+              child: _url == null
+                  ? const SizedBox(
+                      width: 200,
+                      height: 200,
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  : QrImageView(
+                      data: _url!,
+                      size: 200,
+                      backgroundColor: Colors.white,
+                      errorCorrectionLevel: QrErrorCorrectLevel.M,
+                    ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              _error ??
+                  '打开夸克 App → 扫一扫 → 手机上点「确认登录」\n'
+                      '（二维码过期会自动换一张）',
+              style: T.small,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: _newQr,
+              child: const Text('换一张'),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () {
+            _done = true;
+            _poll?.cancel();
+            _refresh?.cancel();
+            Navigator.of(context).pop(false);
+          },
+          child: const Text('取消'),
+        ),
+      ],
+    );
   }
 }
 
