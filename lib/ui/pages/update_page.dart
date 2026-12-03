@@ -9,10 +9,18 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.20.0';
+  static const String current = '1.20.1';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.20.1',
+      [
+        '网盘页显示账号身份（SVIP / VIP / 普通），一眼看出是不是被当成访客',
+        'SVIP 仍报「体积限制」时，说明 Cookie 被识别成访客，界面会直接给出重新抓 Cookie 的提示',
+        '播放地址三条路依次尝试：直链 → 转码 m3u8 → 明确报错并给解法',
+      ],
+    ),
     (
       '1.20.0',
       [

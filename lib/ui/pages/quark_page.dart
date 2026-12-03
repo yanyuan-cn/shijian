@@ -23,6 +23,21 @@ class QuarkPage extends StatefulWidget {
 class _QuarkPageState extends State<QuarkPage> {
   bool _busy = false;
 
+  /// 账号身份（SVIP / 普通）。取不到就是 null，不影响其它功能。
+  String? _member;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshMember();
+  }
+
+  Future<void> _refreshMember() async {
+    if (!QuarkApi.loggedIn) return;
+    final m = await QuarkApi.memberLabel();
+    if (mounted && m != _member) setState(() => _member = m);
+  }
+
   String _fmtTime(int secs) {
     if (secs <= 0) return '还没扫过';
     final d = DateTime.fromMillisecondsSinceEpoch(secs * 1000);
@@ -42,7 +57,9 @@ class _QuarkPageState extends State<QuarkPage> {
           _card(
             title: logged ? '已登录' : '未登录',
             sub: logged
-                ? '扫码登录拿到的 cookie 大约能用 30 天，过期后重新扫一次'
+                ? (_member == null
+                    ? '扫码登录拿到的 cookie 大约能用 30 天，过期后重新扫一次'
+                    : '账号身份：$_member')
                 : '点下面的按钮，用夸克 App 扫码登录（只保存在本机）',
             child: Row(
               children: [
@@ -413,6 +430,7 @@ class _QuarkPageState extends State<QuarkPage> {
   Future<void> _loadIndex() async {
     await CloudIndex.load();
     if (mounted) setState(() {});
+    await _refreshMember();
   }
 
   /// 备用登录：从电脑浏览器复制 pan.quark.cn 的 Cookie 整行粘进来。

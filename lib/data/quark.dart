@@ -180,8 +180,16 @@ class QuarkApi {
     // 直链拿不到（多半是超体积限制）→ 试转码播放
     final hls = await _playUrl(fid);
     if (hls != null && hls.isNotEmpty) return hls;
-    throw QuarkError(directErr ??
-        '取不到播放地址：这台设备上没有可用的播放方式');
+    final msg = directErr ?? '取不到播放地址：这台设备上没有可用的播放方式';
+    if (msg.toLowerCase().contains('size limit') ||
+        msg.contains('体积') ||
+        msg.contains('size')) {
+      throw QuarkError(
+          '$msg\n\n这是夸克账号的「单文件体积上限」，转码通道也没能取到地址。\n'
+          '· 账号显示 SVIP 仍报错 → Cookie 可能被识别成访客，重新从 Chrome 复制整行 Cookie\n'
+          '· 没有 SVIP → 开会员，或换个体积更小的片源版本');
+    }
+    throw QuarkError(msg);
   }
 
   /// 直链
@@ -266,6 +274,73 @@ class QuarkApi {
           }
         } catch (_) {
           // 换下一个接口
+        }
+      }
+    }
+    return null;
+  }
+
+  /// 账号身份：SVIP / 普通。用来判断「单文件体积限制」会不会挡到播放。
+  /// 取不到（接口变了/没登录）就返回 null，不影响播放流程。
+  static Future<String?> memberLabel() async {
+    for (final host in const ['drive-pc.quark.cn', 'drive.quark.cn']) {
+      for (final path in const [
+        '/1/clouddrive/member',
+        '/1/clouddrive/config',
+        '/1/clouddrive/privilege',
+      ]) {
+        try {
+          final r = await _dio().get(
+            'https://$host$path',
+            queryParameters: {'pr': 'ucpro', 'fr': 'pc', 'uc_param_str': ''},
+            options: Options(validateStatus: (s) => true),
+          );
+          final data = r.data;
+          if (data is! Map) continue;
+          final d = data['data'];
+          String? raw;
+          if (d is Map) {
+            for (final k in const [
+              'member_type',
+              'member_name',
+              'vip_type',
+              'member_title',
+              'level_name',
+            ]) {
+              final v = '${d[k] ?? ''}'.trim();
+              if (v.isNotEmpty && v != 'null') {
+                raw = v;
+                break;
+              }
+            }
+            // 有的返回是 { member: {...} } / { vip_info: {...} }
+            if (raw == null) {
+              for (final k in const ['member', 'vip_info', 'user']) {
+                final sub = d[k];
+                if (sub is Map) {
+                  for (final kk in const ['type', 'name', 'title', 'level']) {
+                    final v = '${sub[kk] ?? ''}'.trim();
+                    if (v.isNotEmpty && v != 'null') {
+                      raw = v;
+                      break;
+                    }
+                  }
+                }
+                if (raw != null) break;
+              }
+            }
+          }
+          if (raw == null) continue;
+          final up = raw.toUpperCase();
+          if (up.contains('SVIP') ||
+              up.contains('SUPER') ||
+              up.contains('88')) {
+            return 'SVIP（可以放原画，直链优先）';
+          }
+          if (up.contains('VIP')) return 'VIP（大文件可能仍受限，会自动走转码）';
+          return '普通账号（单文件受体积限制，会自动走转码）';
+        } catch (_) {
+          // 换下一个
         }
       }
     }
