@@ -11,6 +11,7 @@ import '../../data/settings.dart';
 import '../kit.dart';
 import '../theme.dart';
 import 'player_page.dart';
+import 'quark_login_page.dart';
 
 /// 「我的 → 网盘（夸克）」：扫码登录、选目录、扫一遍建索引。
 class QuarkPage extends StatefulWidget {
@@ -407,19 +408,19 @@ class _QuarkPageState extends State<QuarkPage> {
   Future<void> _login() async {
     setState(() => _busy = true);
     try {
-      final ok = await showDialog<bool>(
-            context: context,
-            barrierDismissible: false,
-            builder: (_) => const _QrLoginDialog(),
-          ) ??
-          false;
+      // 走夸克自己的网页登录（扫码/账号密码都行），登录后我们收 Cookie
+      final cookie = await Navigator.of(context).push<String>(
+        MaterialPageRoute(builder: (_) => const QuarkLoginPage()),
+      );
       if (!mounted) return;
-      if (ok) {
-        toast(context, '登录成功');
-        await _loadIndex();
-      } else {
+      if (cookie == null || cookie.trim().isEmpty) {
         toast(context, '没登录成功，可以再点一次');
+        return;
       }
+      await QuarkApi.setCookie(cookie.trim());
+      if (!mounted) return;
+      toast(context, '登录成功');
+      await _loadIndex();
     } catch (e) {
       if (mounted) toast(context, '登录失败：$e');
     } finally {
@@ -532,128 +533,7 @@ class _QuarkPageState extends State<QuarkPage> {
   }
 }
 
-/// 扫码登录弹窗：自己管 token 的刷新（夸克的二维码大约 2 分钟就过期）。
-class _QrLoginDialog extends StatefulWidget {
-  const _QrLoginDialog();
-
-  @override
-  State<_QrLoginDialog> createState() => _QrLoginDialogState();
-}
-
-class _QrLoginDialogState extends State<_QrLoginDialog> {
-  String? _token;
-  String? _url;
-  String? _error;
-  Timer? _poll;
-  Timer? _refresh;
-  int _seq = 0;
-  bool _done = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _newQr();
-  }
-
-  @override
-  void dispose() {
-    _poll?.cancel();
-    _refresh?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _newQr() async {
-    if (_done) return;
-    final seq = ++_seq;
-    try {
-      final (token, url) = await QuarkApi.qrToken();
-      if (!mounted || seq != _seq) return;
-      setState(() {
-        _token = token;
-        _url = url;
-        _error = null;
-      });
-      _poll?.cancel();
-      _poll = Timer.periodic(const Duration(seconds: 2), (_) => _pollOnce(seq));
-      _refresh?.cancel();
-      _refresh = Timer(const Duration(seconds: 90), _newQr);
-    } catch (e) {
-      if (mounted && seq == _seq) setState(() => _error = '拿二维码失败：$e');
-    }
-  }
-
-  Future<void> _pollOnce(int seq) async {
-    final token = _token;
-    if (_done || token == null || seq != _seq) return;
-    try {
-      final ticket = await QuarkApi.pollTicket(token);
-      if (ticket == null || !mounted || seq != _seq) return;
-      _done = true;
-      _poll?.cancel();
-      _refresh?.cancel();
-      final ok = await QuarkApi.loginWithTicket(ticket);
-      if (mounted) Navigator.of(context).pop(ok);
-    } catch (_) {
-      // 出错就当没扫到，下个周期再试
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      backgroundColor: C.panel,
-      title: const Text('用夸克 App 扫码'),
-      content: SizedBox(
-        width: 250,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              color: Colors.white,
-              padding: const EdgeInsets.all(10),
-              child: _url == null
-                  ? const SizedBox(
-                      width: 200,
-                      height: 200,
-                      child: Center(child: CircularProgressIndicator()),
-                    )
-                  : QrImageView(
-                      data: _url!,
-                      size: 200,
-                      backgroundColor: Colors.white,
-                      errorCorrectionLevel: QrErrorCorrectLevel.M,
-                    ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              _error ??
-                  '打开夸克 App → 扫一扫 → 手机上点「确认登录」\n'
-                      '（二维码过期会自动换一张）',
-              style: T.small,
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 6),
-            TextButton(
-              onPressed: _newQr,
-              child: const Text('换一张'),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () {
-            _done = true;
-            _poll?.cancel();
-            _refresh?.cancel();
-            Navigator.of(context).pop(false);
-          },
-          child: const Text('取消'),
-        ),
-      ],
-    );
-  }
-}
+/// 目录选择：从根目录一层层点进去，可以「选这个目录」。
 
 /// 目录选择：从根目录一层层点进去，可以「选这个目录」。
 class _FolderPicker extends StatefulWidget {

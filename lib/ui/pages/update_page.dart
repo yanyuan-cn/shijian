@@ -9,10 +9,19 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.23.0';
+  static const String current = '1.23.1';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.23.1',
+      [
+        '修「网盘影视库」打不开：页面构建出异常时不再变成灰屏，直接把错误原文摊开显示',
+        '夸克登录改成开夸克自己的网页版登录（扫码、账号密码都行），登录完自动收 Cookie 并接进引擎',
+        '删掉了之前自己逆向的扫码接口（那套会过期、也不稳）',
+        '目录只列文件夹和视频，空目录有明确提示，返回上一级也正常了',
+      ],
+    ),
     (
       '1.23.0',
       [

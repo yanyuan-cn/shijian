@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:api/api.dart' hide Media;
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../data/engine.dart';
+import '../../data/quark.dart';
 import '../../data/settings.dart';
 import '../kit.dart';
 import '../theme.dart';
+import 'quark_login_page.dart';
 
 /// 「影视播放设置」：引擎（网盘直连） + 播放器偏好。
 ///
@@ -47,11 +50,19 @@ class _PlayerSettingsPageState extends State<PlayerSettingsPage> {
   }
 
   Future<void> _addQuark() async {
+    // 先登录拿 Cookie（开夸克自己的网页，扫码/账号密码都行）
+    final cookie = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const QuarkLoginPage()),
+    );
+    if (!mounted) return;
+    if (cookie == null || cookie.trim().isEmpty) return;
+    await QuarkApi.setCookie(cookie.trim());
+    if (!mounted) return;
     setState(() {
       _busy = true;
       _status = '正在添加夸克驱动…';
     });
-    final id = await Engine.ensureQuark();
+    final id = await Engine.ensureQuark(cookie: cookie.trim());
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -241,7 +252,7 @@ class _EngineBrowserPageState extends State<EngineBrowserPage> {
   int? _driverId;
   String _path = '';
   String _title = '网盘影视库';
-  List<dynamic> _files = const [];
+  List<(String, String, bool, String, String)> _rows = const [];
   bool _busy = true;
   String _err = '';
   final List<(String, String)> _stack = [];
@@ -253,37 +264,136 @@ class _EngineBrowserPageState extends State<EngineBrowserPage> {
   }
 
   Future<void> _boot() async {
-    final id = await Engine.ensureQuark();
-    if (!mounted) return;
-    if (id == null) {
-      setState(() {
-        _busy = false;
-        _err = Engine.lastError ?? '没有夸克驱动';
-      });
-      return;
+    try {
+      final id = await Engine.ensureQuark();
+      if (!mounted) return;
+      if (id == null) {
+        setState(() {
+          _busy = false;
+          _err = Engine.lastError ?? '没有可用的夸克驱动，先回上一页「添加夸克」';
+        });
+        return;
+      }
+      _driverId = id;
+      await _open('');
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _err = '启动失败：$e';
+        });
+      }
     }
-    _driverId = id;
-    await _open('');
   }
 
   Future<void> _open(String id) async {
+    if (!mounted) return;
     setState(() {
       _busy = true;
       _err = '';
+      _rows = const [];
     });
-    final list = await Engine.list(_driverId!, id);
+    var rows = <(String, String, bool, String, String)>[];
+    var err = '';
+    try {
+      final list = await Engine.list(_driverId!, id);
+      for (final f in list) {
+        final isFolder = f.type == FileType.folder;
+        final isVideo = f.category == FileCategory.video;
+        if (!isFolder && !isVideo && !f.name.toLowerCase().endsWith('.mp4')) {
+          continue;
+        }
+        final sub = isFolder
+            ? '文件夹'
+            : (f.size == null
+                ? '视频'
+                : '${(f.size! / 1024 / 1024).toStringAsFixed(0)} MB');
+        rows.add((f.id, '${f.name}', isFolder, sub, '${f.url ?? ''}'));
+      }
+      if (list.isEmpty && Engine.lastError != null) err = Engine.lastError!;
+    } catch (e) {
+      err = '读取目录失败：$e';
+    }
     if (!mounted) return;
     setState(() {
-      _files = list
-          .where((f) =>
-              f.type.name == 'folder' ||
-              (f.category?.name == 'video') ||
-              f.name.toLowerCase().endsWith('.mp4'))
-          .toList();
+      _rows = rows;
       _path = id;
       _busy = false;
-      _err = Engine.lastError ?? '';
+      _err = err;
     });
+  }
+
+  Widget _body() {
+    if (_busy) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_err.isNotEmpty && _rows.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('打不开',
+                style: TextStyle(color: C.text, fontSize: 15, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 10),
+            SelectableText(_err,
+                style: const TextStyle(color: C.danger, fontSize: 12, height: 1.6)),
+            const SizedBox(height: 14),
+            const Text('引擎状态：',
+                style: TextStyle(color: C.text3, fontSize: 11)),
+            SelectableText('${Engine.portText.isEmpty ? '未启动' : Engine.portText}',
+                style: const TextStyle(color: C.text2, fontSize: 11)),
+          ],
+        ),
+      );
+    }
+    if (_rows.isEmpty) {
+      return Center(
+        child: Text('这个目录里没有文件夹或视频',
+            style: TextStyle(color: C.text3, fontSize: 12)),
+      );
+    }
+    return ListView.separated(
+      itemCount: _rows.length,
+      separatorBuilder: (_, __) =>
+          Divider(color: C.line, height: 1, indent: 16, endIndent: 16),
+      itemBuilder: (_, i) {
+        final (fid, name, isFolder, sub, url) = _rows[i];
+        return ListTile(
+          leading: Icon(
+            isFolder ? Icons.folder_outlined : Icons.play_circle_outline,
+            color: isFolder ? C.accent : C.text2,
+          ),
+          title: Text(name,
+              maxLines: 2, style: const TextStyle(color: C.text, fontSize: 14)),
+          subtitle: Text(sub,
+              style: const TextStyle(color: C.text3, fontSize: 11)),
+          onTap: () async {
+            if (isFolder) {
+              _stack.add((_path, _title));
+              setState(() => _title = name);
+              await _open(fid);
+              return;
+            }
+            try {
+              final playUrl = url.isNotEmpty ? url : null;
+              if (!mounted) return;
+              if (playUrl == null) {
+                toast(context, '这个文件引擎没给播放地址');
+                return;
+              }
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => EnginePlayerPage(title: name, url: playUrl),
+                ),
+              );
+            } catch (e) {
+              if (mounted) toast(context, '取地址失败：$e');
+            }
+          },
+        );
+      },
+    );
   }
 
   @override
@@ -307,60 +417,22 @@ class _EngineBrowserPageState extends State<EngineBrowserPage> {
           },
         ),
       ),
-      body: _busy
-          ? const Center(child: CircularProgressIndicator())
-          : ListView.separated(
-              itemCount: _files.length + (_err.isEmpty ? 0 : 1),
-              separatorBuilder: (_, __) =>
-                  Divider(color: C.line, height: 1, indent: 16, endIndent: 16),
-              itemBuilder: (_, i) {
-                if (_err.isNotEmpty && i == 0) {
-                  return Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(_err,
-                        style: const TextStyle(color: C.danger, fontSize: 12)),
-                  );
-                }
-                final f = _files[_err.isEmpty ? i : i - 1];
-                final isFolder = f.type.name == 'folder';
-                return ListTile(
-                  leading: Icon(
-                    isFolder ? Icons.folder_outlined : Icons.play_circle_outline,
-                    color: isFolder ? C.accent : C.text2,
-                  ),
-                  title: Text(f.name,
-                      maxLines: 2,
-                      style: const TextStyle(color: C.text, fontSize: 14)),
-                  subtitle: Text(
-                    isFolder
-                        ? '文件夹'
-                        : (f.size == null
-                            ? '视频'
-                            : '${(f.size / 1024 / 1024).toStringAsFixed(0)} MB'),
-                    style: const TextStyle(color: C.text3, fontSize: 11),
-                  ),
-                  onTap: () async {
-                    if (isFolder) {
-                      _stack.add((_path, _title));
-                      setState(() => _title = f.name);
-                      await _open(f.id);
-                      return;
-                    }
-                    final url = await Engine.playUrl(f);
-                    if (!mounted) return;
-                    if (url == null) {
-                      toast(context, '这个文件引擎没给播放地址');
-                      return;
-                    }
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => EnginePlayerPage(title: f.name, url: url),
-                      ),
-                    );
-                  },
-                );
-              },
-            ),
+      body: Builder(
+        builder: (_) {
+          // 页面构建出异常时不要变成灰屏，直接把错误摊开
+          try {
+            return _body();
+          } catch (e, st) {
+            return Padding(
+              padding: const EdgeInsets.all(20),
+              child: SingleChildScrollView(
+                child: SelectableText('页面构建失败：$e\n\n$st',
+                    style: const TextStyle(color: C.danger, fontSize: 11, height: 1.5)),
+              ),
+            );
+          }
+        },
+      ),
     );
   }
 }

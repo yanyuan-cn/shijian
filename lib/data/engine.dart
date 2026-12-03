@@ -20,16 +20,16 @@ class Engine {
   static Future<bool> init() async {
     if (_ready) return true;
     try {
-      final ok = await Api.initialized();
+      final ok = await Api.initialized().timeout(const Duration(seconds: 20));
       if (ok == true) {
         _ready = true;
         portText = Api.baseUrl.toString();
         lastError = null;
         return true;
       }
-      lastError = '本地服务没有返回端口';
+      lastError = '本地服务没有返回端口（服务可能没起来）';
     } catch (e) {
-      lastError = '$e';
+      lastError = '引擎启动失败：$e';
     }
     return false;
   }
@@ -45,11 +45,11 @@ class Engine {
   }
 
   /// 确保有一个夸克驱动；没有就用 cookie 建一个。返回驱动 id。
-  static Future<int?> ensureQuark() async {
+  static Future<int?> ensureQuark({String? cookie}) async {
     if (!await init()) return null;
-    final cookie = Settings.getString('quarkCookie') ?? '';
-    if (cookie.isEmpty) {
-      lastError = '还没有夸克 Cookie，先去「网盘（夸克）」登录';
+    final c = (cookie ?? Settings.getString('quarkCookie') ?? '').trim();
+    if (c.isEmpty) {
+      lastError = '还没有夸克 Cookie，先登录一次';
       return null;
     }
     final list = await drivers();
@@ -58,7 +58,8 @@ class Engine {
     }
     try {
       // 插入是带回调的长流程（要登录/校验），把进度事件收完
-      await for (final _ in Api.driverInsert(DriverType.quark, token: cookie)) {
+      await for (final _ in Api.driverInsert(DriverType.quark, token: c)
+          .timeout(const Duration(seconds: 45))) {
         // 事件里是 DriverAccount 或进度，忽略内容，最后再查一次
       }
     } catch (e) {
