@@ -90,7 +90,13 @@ class CloudIndex {
           continue;
         }
         if (!_isVideo(f.name)) continue;
-        final parsed = parseMediaName(f.name);
+        // 单个文件名解析失败不能拖垮整次扫描
+        ParsedName parsed;
+        try {
+          parsed = parseMediaName(f.name);
+        } catch (_) {
+          parsed = ParsedName(title: f.name, isTv: false);
+        }
         found.add(CloudEntry(
           fid: f.fid,
           name: f.name,

@@ -58,12 +58,12 @@ ParsedName parseMediaName(String rawName) {
 
   final all = '$name ${bracketGroups.join(' ')}';
 
-  // 季集
-  var season = _toInt(RegExp(r'(?<![a-z])s(\d{1,2})(?![a-z])', caseSensitive: false)
+  // 季集（S01E05：年份/季后的字母不能当边界，否则 E 会被当成「后面还有字母」而失配）
+  var season = _toInt(RegExp(r'(?<![a-z])s(\d{1,2})(?!\d)', caseSensitive: false)
       .firstMatch(all)
       ?.group(1));
   var episode = _toInt(
-      RegExp(r'(?<![a-z])e(\d{1,4})(?![a-z])', caseSensitive: false)
+      RegExp(r'(?<![a-z])e(\d{1,4})(?!\d)', caseSensitive: false)
           .firstMatch(all)
           ?.group(1));
   // 第X集 / 第X话 / EP03 / 03话
@@ -91,8 +91,13 @@ ParsedName parseMediaName(String rawName) {
   t = t.replaceAll(_junk, ' ');
   t = t.replaceAll(RegExp(r'[._\-–]+'), ' ');
   t = t.replaceAll(RegExp(r'\s{2,}'), ' ').trim();
-  // 去掉结尾的季集残留
-  t = t.replaceAll(RegExp(r'(?i)\bs\d{1,2}(e\d{1,4})?$'), '').trim();
+  // 去掉结尾的季集残留（Dart 的 RegExp 不支持内联 (?i)，用 caseSensitive: false）
+  t = t
+      .replaceAll(
+        RegExp(r'\bs\d{1,2}(e\d{1,4})?$', caseSensitive: false),
+        '',
+      )
+      .trim();
   t = t.replaceAll(RegExp(r'第\s*\d{1,4}\s*[集话話期]$'), '').trim();
   if (t.isEmpty) t = rawName;
 

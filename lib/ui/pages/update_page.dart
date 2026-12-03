@@ -9,10 +9,18 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.18.1';
+  static const String current = '1.18.2';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.18.2',
+      [
+        '修好「扫描失败：Invalid group」——Dart 的正则不支持内联 (?i)，改成 caseSensitive:false',
+        '修好 S01E05 这种写法识别不出季/集的问题（E 被当成字母边界）',
+        '单个文件名解析失败不再中断整次扫描，跳过继续',
+      ],
+    ),
     (
       '1.18.1',
       [
