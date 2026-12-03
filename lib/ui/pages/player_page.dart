@@ -47,6 +47,7 @@ class _PlayerPageState extends State<PlayerPage> {
   Timer? _saveTimer;
   bool _loading = true;
   String? _error;
+  String? _detail;
   bool _playing = true;
   double _speed = 1.0;
   Duration _pos = Duration.zero;
@@ -109,6 +110,7 @@ class _PlayerPageState extends State<PlayerPage> {
       setState(() {
         _loading = false;
         _error = '$e';
+        _detail = e is QuarkError ? e.detail : null;
       });
     }
   }
@@ -200,12 +202,41 @@ class _PlayerPageState extends State<PlayerPage> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_error != null) {
-      return Center(
+      return SingleChildScrollView(
         child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Text(_error!,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70, fontSize: 14)),
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              Text(_error!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 14)),
+              if ((_detail ?? '').isNotEmpty) ...[
+                const SizedBox(height: 18),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.white10,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('尝试记录（截图发我就能定位）',
+                          style:
+                              TextStyle(color: Colors.white54, fontSize: 11)),
+                      const SizedBox(height: 6),
+                      SelectableText(_detail!,
+                          style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 10.5,
+                              height: 1.5)),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       );
     }
@@ -215,6 +246,7 @@ class _PlayerPageState extends State<PlayerPage> {
           child: Stack(
             alignment: Alignment.center,
             children: [
+              // media_kit 自带控制条（进度/音量/倍速/全屏）
               Video(controller: _controller),
               // 点一下暂停/继续
               Positioned.fill(

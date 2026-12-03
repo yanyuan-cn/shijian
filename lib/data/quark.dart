@@ -168,9 +168,10 @@ class QuarkApi {
   ///
   /// 全都失败时抛 [QuarkError]，带上最有信息量的那条服务端原话。
   static Future<String> fetchPlaybackUrl(String fid) async {
+    final diag = <String>[];
     String? directErr;
     try {
-      final u = await _directUrl(fid);
+      final u = await _directUrl(fid, diag);
       if (u.isNotEmpty) return u;
     } on QuarkError catch (e) {
       directErr = e.message;
@@ -178,7 +179,7 @@ class QuarkApi {
       directErr = '$e';
     }
     // 直链拿不到（多半是超体积限制）→ 试转码播放
-    final hls = await _playUrl(fid);
+    final hls = await _playUrl(fid, diag);
     if (hls != null && hls.isNotEmpty) return hls;
     final msg = directErr ?? '取不到播放地址：这台设备上没有可用的播放方式';
     if (msg.toLowerCase().contains('size limit') ||
@@ -187,13 +188,14 @@ class QuarkApi {
       throw QuarkError(
           '$msg\n\n这是夸克账号的「单文件体积上限」，转码通道也没能取到地址。\n'
           '· 账号显示 SVIP 仍报错 → Cookie 可能被识别成访客，重新从 Chrome 复制整行 Cookie\n'
-          '· 没有 SVIP → 开会员，或换个体积更小的片源版本');
+          '· 没有 SVIP → 开会员，或换个体积更小的片源版本',
+          detail: diag.join('\n'));
     }
-    throw QuarkError(msg);
+    throw QuarkError(msg, detail: diag.join('\n'));
   }
 
   /// 直链
-  static Future<String> _directUrl(String fid) async {
+  static Future<String> _directUrl(String fid, List<String> diag) async {
     Object? lastErr;
     for (final host in const ['drive-pc.quark.cn', 'drive.quark.cn']) {
       try {
@@ -209,6 +211,7 @@ class QuarkApi {
         final data = r.data;
         if (data is! Map) {
           lastErr = '返回格式不对（HTTP ${r.statusCode}）';
+          diag.add('直链 $host → HTTP ${r.statusCode} 非 JSON');
           continue;
         }
         final code = data['code'];
@@ -221,15 +224,17 @@ class QuarkApi {
         lastErr = msg.isNotEmpty
             ? msg
             : (code == 0 ? '服务端没返回下载地址（可能没有直链额度）' : 'code=$code');
+        diag.add('直链 $host → HTTP ${r.statusCode} code=$code msg=$msg');
       } catch (e) {
         lastErr = '$e';
+        diag.add('直链 $host → 异常 $e');
       }
     }
     throw QuarkError('$lastErr');
   }
 
   /// 转码播放（m3u8）。夸克网页播放器走的就是这套，免费账号也能放超大文件。
-  static Future<String?> _playUrl(String fid) async {
+  static Future<String?> _playUrl(String fid, List<String> diag) async {
     for (final host in const ['drive-pc.quark.cn', 'drive.quark.cn']) {
       for (final path in const [
         '/1/clouddrive/file/play',
@@ -247,8 +252,14 @@ class QuarkApi {
             options: Options(validateStatus: (s) => true),
           );
           final data = r.data;
-          if (data is! Map) continue;
+          if (data is! Map) {
+            diag.add('转码 $path -> HTTP ${r.statusCode} 非 JSON');
+            continue;
+          }
           final d = data['data'];
+          final c0 = data['code'];
+          final m0 = '${data['message'] ?? ''}'.trim();
+          diag.add('转码 $path -> HTTP ${r.statusCode} code=$c0 msg=$m0');
           // 常见形态：data.video_list[0].play_url / data.play_url / data.url
           if (d is Map) {
             final vl = d['video_list'];
@@ -372,8 +383,12 @@ class QuarkFile {
 }
 
 class QuarkError implements Exception {
-  QuarkError(this.message);
+  QuarkError(this.message, {this.detail});
   final String message;
+
+  /// 逐条尝试记录（接口/HTTP 码/服务端 code 与 message），
+  /// 出问题时直接显示出来，省得来回猜。
+  final String? detail;
 
   @override
   String toString() => message;

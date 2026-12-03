@@ -9,10 +9,18 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.20.1';
+  static const String current = '1.21.0';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.21.0',
+      [
+        '播放失败页新增「尝试记录」：直链/转码每个接口的 HTTP 码和返回码都列出来，可以直接截图定位',
+        '播放器换成 media_kit 自带控制条（进度/音量/倍速/全屏），不再只有点击暂停',
+        '实测夸克电视端没有独立域名（tv.quark.cn 等均不存在），电视端走的是同一套接口，所以没有「加电视端口」这条路',
+      ],
+    ),
     (
       '1.20.1',
       [
