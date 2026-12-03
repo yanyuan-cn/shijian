@@ -48,6 +48,13 @@ class _PlayerPageState extends State<PlayerPage> {
   bool _loading = true;
   String? _error;
   String? _detail;
+
+  /// 夸克 CDN 要求带 Referer，否则可能 403。
+  static const Map<String, String> _headers = {
+    'Referer': 'https://pan.quark.cn/',
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+        'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  };
   bool _playing = true;
   double _speed = 1.0;
   Duration _pos = Duration.zero;
@@ -84,7 +91,7 @@ class _PlayerPageState extends State<PlayerPage> {
         });
         return;
       }
-      await _player.open(Media(url));
+      await _player.open(Media(url, httpHeaders: _headers));
       // 续播：之前看到第几秒
       final resume = item.metaInt('pos');
       if (resume > 3) {
@@ -125,7 +132,7 @@ class _PlayerPageState extends State<PlayerPage> {
       await Future<void>.delayed(const Duration(milliseconds: 600));
       final url = await QuarkApi.fetchPlaybackUrl(entry.fid);
       if (url.isEmpty) return;
-      await _player.open(Media(url));
+      await _player.open(Media(url, httpHeaders: _headers));
       await _player.seek(at);
       if (mounted) {
         toast(context, '直链过期，已自动重新取地址');

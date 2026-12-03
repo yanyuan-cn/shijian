@@ -233,60 +233,109 @@ class QuarkApi {
     throw QuarkError('$lastErr');
   }
 
-  /// 转码播放（m3u8）。夸克网页播放器走的就是这套，免费账号也能放超大文件。
+  /// 转码播放（m3u8）。夸克网页播放器走的就是这套，不吃直链的体积额度。
+  ///
+  /// 实测（v1.21.0 的诊断记录）：`/1/clouddrive/file/play` 存在，
+  /// 但不带 `resolution` 会返回 `HTTP 400 code=14001 Bad Parameter: [resolution is empty!]`，
+  /// 所以这里按常见取值逐个试，第一个拿到地址的就用。
+  /// `/1/clouddrive/file/transcode` 是 404（不存在），已去掉。
+  static const List<String> _resolutions = [
+    'auto',
+    'origin',
+    '2160p',
+    '1080p',
+    '720p',
+    '480p',
+    '360p',
+    '4k',
+    'fhd',
+    'hd',
+    'sd',
+    '0',
+    '1',
+    '2',
+    '3',
+  ];
+
   static Future<String?> _playUrl(String fid, List<String> diag) async {
     for (final host in const ['drive-pc.quark.cn', 'drive.quark.cn']) {
-      for (final path in const [
-        '/1/clouddrive/file/play',
-        '/1/clouddrive/file/transcode',
-      ]) {
+      for (final res in _resolutions) {
         try {
           final r = await _dio().get(
-            'https://$host$path',
+            'https://$host/1/clouddrive/file/play',
             queryParameters: {
               'pr': 'ucpro',
               'fr': 'pc',
               'fid': fid,
+              'resolution': res,
               'uc_param_str': '',
             },
             options: Options(validateStatus: (s) => true),
           );
           final data = r.data;
-          if (data is! Map) {
-            diag.add('转码 $path -> HTTP ${r.statusCode} 非 JSON');
-            continue;
+          if (data is! Map) continue;
+          final url = _pickPlayUrl(data['data']);
+          if (url != null) {
+            diag.add('转码 resolution=$res -> 成功');
+            return url;
           }
-          final d = data['data'];
-          final c0 = data['code'];
-          final m0 = '${data['message'] ?? ''}'.trim();
-          diag.add('转码 $path -> HTTP ${r.statusCode} code=$c0 msg=$m0');
-          // 常见形态：data.video_list[0].play_url / data.play_url / data.url
-          if (d is Map) {
-            final vl = d['video_list'];
-            if (vl is List && vl.isNotEmpty) {
-              final first = vl.first;
-              if (first is Map) {
-                final pi = first['video_info'];
-                final cand = [
-                  first['play_url'],
-                  first['url'],
-                  if (pi is Map) pi['play_url'],
-                ];
-                for (final c in cand) {
-                  final s = '$c'.trim();
-                  if (s.startsWith('http')) return s;
-                }
-              }
-            }
-            for (final c in [d['play_url'], d['url'], d['m3u8']]) {
-              final s = '$c'.trim();
-              if (s.startsWith('http')) return s;
-            }
+          // 只记录前两次失败，避免诊断区太长
+          if (diag.where((s) => s.startsWith('转码')).length < 2) {
+            final code = data['code'];
+            final msg = '${data['message'] ?? ''}'.trim();
+            diag.add('转码 resolution=$res -> HTTP ${r.statusCode} '
+                'code=$code msg=$msg');
           }
         } catch (_) {
-          // 换下一个接口
+          // 换下一个取值
         }
       }
+    }
+    return null;
+  }
+
+  /// 从 `file/play` 的返回里挑一个可播地址，容错多种字段形态。
+  static String? _pickPlayUrl(Object? d) {
+    if (d is! Map) return null;
+    String? clean(Object? v) {
+      final s = '${v ?? ''}'.trim();
+      return s.startsWith('http') ? s : null;
+    }
+
+    final vl = d['video_list'];
+    if (vl is List) {
+      for (final item in vl) {
+        if (item is! Map) continue;
+        for (final k in const ['play_url', 'url', 'm3u8_url']) {
+          final u = clean(item[k]);
+          if (u != null) return u;
+        }
+        final vi = item['video_info'];
+        if (vi is Map) {
+          for (final k in const ['play_url', 'url']) {
+            final u = clean(vi[k]);
+            if (u != null) return u;
+          }
+        }
+      }
+    }
+    final vi = d['video_info'];
+    if (vi is Map) {
+      for (final k in const ['play_url', 'url']) {
+        final u = clean(vi[k]);
+        if (u != null) return u;
+      }
+    }
+    for (final k in const [
+      'play_url',
+      'url',
+      'm3u8',
+      'hls_url',
+      'video_url',
+      'transcode_url',
+    ]) {
+      final u = clean(d[k]);
+      if (u != null) return u;
     }
     return null;
   }

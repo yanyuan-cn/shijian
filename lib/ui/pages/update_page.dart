@@ -9,10 +9,19 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.21.0';
+  static const String current = '1.21.1';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.21.1',
+      [
+        '找到转码接口缺的参数了：file/play 必须带 resolution，之前一直报 14001 就是这个',
+        '现在按 auto/origin/2160p/1080p/720p/480p/360p 等依次试，第一个能出地址的立刻播放',
+        '去掉不存在的 file/transcode（404）',
+        '播放请求带上 Referer 和浏览器 UA，避免 CDN 403',
+      ],
+    ),
     (
       '1.21.0',
       [
