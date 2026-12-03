@@ -128,8 +128,9 @@ class CloudIndex {
         caseSensitive: false,
       ).hasMatch(name);
 
-  static String _norm(String s) =>
-      s.replaceAll(RegExp(r'\s+'), '').toLowerCase();
+  static String _norm(String s) => s
+      .replaceAll(RegExp(r'[\s·・\-_:：，,。.（）()\[\]【】、]'), '')
+      .toLowerCase();
 
   /// 给某个影片找资源：先精确标题，再「互相包含」兜底。
   static List<CloudEntry> matchFor(String title,

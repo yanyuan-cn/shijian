@@ -9,10 +9,20 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.18.2';
+  static const String current = '1.19.0';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.19.0',
+      [
+        '网盘页新增「扫到的资源」列表：每条显示解析出的标题/年份/季集/大小，以及是否已关联收藏',
+        '每条都能直接「播放」——没入库的会先自动建一条收藏再播，进度能存住',
+        '没入库的还多一个「入库」按钮，只加进收藏库不播放',
+        '标题匹配放宽：忽略空格、标点、全半角差异（之前「漫长的告别 2022」对不上「漫长的告别」）',
+        '播放中断会自动重取直链并从断点续播（上一版已加，这次补上更明确的错误提示）',
+      ],
+    ),
     (
       '1.18.2',
       [

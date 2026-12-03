@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../core/model.dart';
+import '../../data/app_state.dart';
 import '../../data/cloud_index.dart';
 import '../../data/quark.dart';
 import '../../data/settings.dart';
 import '../kit.dart';
 import '../theme.dart';
+import 'player_page.dart';
 
 /// 「我的 → 网盘（夸克）」：扫码登录、选目录、扫一遍建索引。
 class QuarkPage extends StatefulWidget {
@@ -88,6 +91,18 @@ class _QuarkPageState extends State<QuarkPage> {
               ),
             ),
           ],
+          if (logged && CloudIndex.all.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _card(
+              title: '扫到的资源',
+              sub: '点「播放」直接看；没入库的点「入库」会顺手建一条收藏',
+              child: Column(
+                children: [
+                  for (final e in CloudIndex.all.take(60)) _entryTile(e),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           Text(
             '说明\n'
@@ -101,6 +116,117 @@ class _QuarkPageState extends State<QuarkPage> {
         ],
       ),
     );
+  }
+
+  static String _normTitle(String s) => s
+      .replaceAll(RegExp(r'[\s·・\-_:：，,。.（）()\[\]【】、]'), '')
+      .toLowerCase();
+
+  Item? _matchItem(CloudEntry e) {
+    final k = _normTitle(e.title);
+    if (k.isEmpty) return null;
+    for (final it in [...App.I.of(ST.movie), ...App.I.of(ST.tv)]) {
+      final t = _normTitle(it.title);
+      if (t.isEmpty) continue;
+      if (t == k || t.contains(k) || k.contains(t)) return it;
+    }
+    return null;
+  }
+
+  String _sizeText(int bytes) {
+    if (bytes <= 0) return '';
+    final mb = bytes / 1024 / 1024;
+    if (mb >= 1024) return '${(mb / 1024).toStringAsFixed(1)} GB';
+    return '${mb.toStringAsFixed(0)} MB';
+  }
+
+  Widget _entryTile(CloudEntry e) {
+    final matched = _matchItem(e);
+    final bits = <String>[
+      if (e.isTv) '剧集' else '电影',
+      if (e.year != null) '${e.year}',
+      if ((e.season ?? 0) > 0) '第 ${e.season} 季',
+      if (e.episode != null) '第 ${e.episode} 集',
+      _sizeText(e.size),
+    ]..removeWhere((s) => s.isEmpty);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(e.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 13.5, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 2),
+                Text(
+                  matched == null ? bits.join(' · ') : '${bits.join(' · ')} · 已关联「${matched.title}」',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: T.small,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          TextButton(
+            onPressed: _busy ? null : () => _playEntry(e),
+            child: const Text('播放'),
+          ),
+          if (matched == null)
+            TextButton(
+              onPressed: _busy ? null : () => _importEntry(e),
+              child: const Text('入库'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// 有就复用，没有就按解析出的标题建一条（影视都走这一条）。
+  Future<Item> _ensureItem(CloudEntry e) async {
+    final found = _matchItem(e);
+    if (found != null) return found;
+    return App.I.create(
+      type: e.isTv ? ST.tv : ST.movie,
+      values: {
+        'title': e.title,
+        if (e.year != null) 'year': '${e.year}',
+      },
+    );
+  }
+
+  Future<void> _importEntry(CloudEntry e) async {
+    setState(() => _busy = true);
+    try {
+      final it = await _ensureItem(e);
+      if (!mounted) return;
+      setState(() {});
+      toast(context, '已加入收藏库：${it.title}');
+    } catch (err) {
+      if (!mounted) return;
+      toast(context, '入库失败：$err');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _playEntry(CloudEntry e) async {
+    setState(() => _busy = true);
+    try {
+      final it = await _ensureItem(e);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      await PlayerPage.open(context, it, entry: e);
+    } catch (err) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      toast(context, '打开失败：$err');
+    }
   }
 
   Widget _card(
