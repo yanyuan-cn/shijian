@@ -181,6 +181,8 @@ class MetaService {
     _IsbnLookup(),
     _GoogleBooks(),
     _OpenLibrary(),
+    // 影视：豆瓣的中文片名/简介/评分最准，放在 TMDB 前面先试。
+    _Douban(),
     _Tmdb(),
     _Bangumi(),
   ];
@@ -278,10 +280,14 @@ class MetaService {
   static Future<List<int>?> fetchCover(String? url) async {
     if (url == null || url.isEmpty) return null;
     try {
-      final r = await _dio.get<List<int>>(
-        url,
-        options: Options(responseType: ResponseType.bytes),
-      );
+      // 豆瓣的图片 CDN 有防盗链：不带 Referer 会返回 418。
+      final opts = url.contains('doubanio.com')
+          ? Options(
+              responseType: ResponseType.bytes,
+              headers: {'Referer': 'https://movie.douban.com/'},
+            )
+          : Options(responseType: ResponseType.bytes);
+      final r = await _dio.get<List<int>>(url, options: opts);
       final data = r.data;
       if (data == null || data.isEmpty) return null;
       if (data.length > 25 * 1024 * 1024) return null;
@@ -572,6 +578,81 @@ class _OpenLibrary implements MetaProvider {
             : 'https://openlibrary.org${m['key']}',
       );
     }).where((c) => c.title.isNotEmpty).toList();
+  }
+}
+
+class _Douban implements MetaProvider {
+  @override
+  String get id => 'douban';
+  @override
+  String get label => '豆瓣';
+  @override
+  bool supports(String type) => type == 'movie' || type == 'tv';
+
+  /// 豆瓣没有公开 API，用的是网页端自己用的两个 j 接口：
+  /// subject_suggest（联想搜索）+ subject_abstract（详情）。
+  @override
+  Future<List<MetaCandidate>> search(String type, String q) async {
+    final r = await MetaService._dio.get(
+      'https://movie.douban.com/j/subject_suggest',
+      queryParameters: {'q': q},
+    );
+    final list = (r.data is List) ? (r.data as List) : const [];
+    final picked = list.take(8).toList();
+    final out = <MetaCandidate>[];
+    for (final e in picked) {
+      final m = e as Map;
+      final sid = (m['id'] ?? '').toString();
+      final title = (m['title'] ?? '').toString();
+      if (sid.isEmpty || title.isEmpty) continue;
+      String? rating;
+      String? note;
+      String? cover = (m['img'] ?? '').toString();
+      String? creator;
+      try {
+        final d = await MetaService._dio
+            .get('https://movie.douban.com/j/subject_abstract',
+                queryParameters: {'subject_id': sid})
+            .timeout(const Duration(seconds: 6));
+        final s = (d.data is Map) ? d.data['subject'] : null;
+        if (s is Map) {
+          final rt = s['rating'];
+          if (rt is Map && rt['value'] != null) {
+            rating = '${rt['value']}';
+          }
+          note = (s['intro'] ?? '').toString().trim();
+          final pic = s['pic'];
+          if (pic is Map && (pic['large'] ?? pic['normal']) != null) {
+            cover = '${pic['large'] ?? pic['normal']}';
+          }
+          final dirs = s['directors'];
+          if (dirs is List && dirs.isNotEmpty) {
+            creator = dirs
+                .map((x) => (x is Map ? (x['name'] ?? '') : '').toString())
+                .where((x) => x.isNotEmpty)
+                .join(' / ');
+          }
+        }
+      } catch (_) {}
+      out.add(MetaCandidate(
+        provider: id,
+        id: sid,
+        title: title,
+        creator: creator ?? (m['sub_title'] ?? '').toString().trim(),
+        year: _yearOf((m['year'] ?? '').toString()),
+        rating: rating,
+        note: (note == null || note.isEmpty) ? null : note,
+        coverUrl: (cover == null || cover.isEmpty) ? null : cover,
+        sourceUrl: 'https://movie.douban.com/subject/$sid/',
+        meta: {'douban_id': sid},
+      ));
+    }
+    out.sort((a, b) {
+      final ra = double.tryParse(a.rating ?? '') ?? 0;
+      final rb = double.tryParse(b.rating ?? '') ?? 0;
+      return rb.compareTo(ra);
+    });
+    return out;
   }
 }
 

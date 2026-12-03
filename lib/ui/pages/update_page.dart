@@ -9,10 +9,19 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.17.1';
+  static const String current = '1.18.0';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.18.0',
+      [
+        '网盘登录新增「粘贴 Cookie」：二维码扫不过去时，从电脑浏览器复制 Cookie 粘进来，30 天不用重登',
+        '播放遇到直链过期会自动重新取地址，并从原来那一秒接着放（不再中途断掉）',
+        '影视匹配新增豆瓣数据源：中文片名、简介、评分、海报都更准；豆瓣海报的防盗链也处理了',
+        '数据源自检里能看到豆瓣这一条',
+      ],
+    ),
     (
       '1.17.1',
       [

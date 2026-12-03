@@ -43,12 +43,17 @@ class _QuarkPageState extends State<QuarkPage> {
                 : '点下面的按钮，用夸克 App 扫码登录（只保存在本机）',
             child: Row(
               children: [
-                if (!logged)
+                if (!logged) ...[
                   FilledButton(
                     onPressed: _busy ? null : _login,
                     child: const Text('扫码登录'),
-                  )
-                else ...[
+                  ),
+                  const SizedBox(width: 10),
+                  OutlinedButton(
+                    onPressed: _busy ? null : _cookieLogin,
+                    child: const Text('粘贴 Cookie'),
+                  ),
+                ] else ...[
                   OutlinedButton(
                     onPressed: _busy ? null : _pickFolder,
                     child: const Text('选目录'),
@@ -147,6 +152,68 @@ class _QuarkPageState extends State<QuarkPage> {
   Future<void> _loadIndex() async {
     await CloudIndex.load();
     if (mounted) setState(() {});
+  }
+
+  /// 备用登录：从电脑浏览器复制 pan.quark.cn 的 Cookie 整行粘进来。
+  /// 二维码有时效、扫慢了就失败，这条路不受时间限制（cookie 约 30 天）。
+  Future<void> _cookieLogin() async {
+    final ctl = TextEditingController(text: Settings.getString('quarkCookie'));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: C.panel,
+        title: const Text('粘贴 Cookie 登录'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '电脑上打开 pan.quark.cn 并登录 → F12 → Network → '
+              '点任意一个请求 → 复制 Request Headers 里的 Cookie 整行。\n'
+              '只保存在本机。',
+              style: T.small,
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctl,
+              maxLines: 5,
+              minLines: 3,
+              style: const TextStyle(fontSize: 12),
+              decoration: const InputDecoration(
+                hintText: '__pus=...; __puus=...; ...',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('验证并保存'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final raw = ctl.text.trim();
+    if (raw.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      await QuarkApi.setCookie(raw);
+      // 用「列根目录」验证这串 cookie 真的能用
+      await QuarkApi.list('0');
+      await _loadIndex();
+      if (mounted) toast(context, '登录成功');
+    } catch (e) {
+      await QuarkApi.logout();
+      if (mounted) toast(context, '这串 Cookie 不能用：$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _pickFolder() async {

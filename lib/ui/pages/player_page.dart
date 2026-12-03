@@ -41,6 +41,9 @@ class _PlayerPageState extends State<PlayerPage> {
 
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<bool>? _playSub;
+  StreamSubscription<String>? _errSub;
+  bool _retrying = false;
+  int _retried = 0;
   Timer? _saveTimer;
   bool _loading = true;
   String? _error;
@@ -97,6 +100,8 @@ class _PlayerPageState extends State<PlayerPage> {
       _playSub = _player.stream.playing.listen((v) {
         if (mounted) setState(() => _playing = v);
       });
+      // 直链几十分钟就过期：出错就重取一次，从当前进度接着放
+      _errSub = _player.stream.error.listen((_) => _retry(entry));
       // 每 15 秒记一次进度
       _saveTimer = Timer.periodic(const Duration(seconds: 15), (_) => _save());
       setState(() => _loading = false);
@@ -105,6 +110,29 @@ class _PlayerPageState extends State<PlayerPage> {
         _loading = false;
         _error = '$e';
       });
+    }
+  }
+
+  /// 直链过期 → 重新取地址 → seek 回原位置。最多连续重试 4 次，避免死循环。
+  Future<void> _retry(CloudEntry entry) async {
+    if (_retrying || _retried >= 4) return;
+    _retrying = true;
+    _retried++;
+    final at = _pos;
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      final url = await QuarkApi.playbackUrl(entry.fid);
+      if (url == null || url.isEmpty || url == 'null') return;
+      await _player.open(Media(url));
+      await _player.seek(at);
+      if (mounted) {
+        toast(context, '直链过期，已自动重新取地址');
+        setState(() {});
+      }
+    } catch (_) {
+      // 下一次错误再试
+    } finally {
+      _retrying = false;
     }
   }
 
@@ -130,6 +158,7 @@ class _PlayerPageState extends State<PlayerPage> {
     _saveTimer?.cancel();
     _posSub?.cancel();
     _playSub?.cancel();
+    _errSub?.cancel();
     _save();
     _player.dispose();
     super.dispose();
