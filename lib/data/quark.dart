@@ -16,10 +16,23 @@ class QuarkApi {
       '(KHTML, like Gecko) Chrome/120.0 Safari/537.36';
 
   static String get _cookie => Settings.getString('quarkCookie') ?? '';
+  /// 给 WebView 注入登录态用
+  static String get cookie => _cookie;
   static bool get loggedIn => _cookie.isNotEmpty;
 
   static Future<void> setCookie(String c) => Settings.setString('quarkCookie', c);
   static Future<void> logout() => Settings.remove('quarkCookie');
+
+  /// 播放器要用的请求头：夸克的转码流是防盗链的，
+  /// 只带 Referer/UA 往往还是 403，必须把 Cookie 一起带上。
+  static Map<String, String> get playHeaders => {
+        'Referer': 'https://pan.quark.cn/',
+        'Origin': 'https://pan.quark.cn',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+            'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 '
+            'Safari/537.36',
+        if (_cookie.isNotEmpty) 'Cookie': _cookie,
+      };
 
   static Dio _dio({bool withCookie = true}) {
     final d = Dio(BaseOptions(

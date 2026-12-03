@@ -9,10 +9,19 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.21.1';
+  static const String current = '1.22.0';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.22.0',
+      [
+        '新增「夸克网页播放器」：播放页右上角的地球图标，或报错页的按钮，直接用夸克自己的播放器看',
+        '这条路绕开了体积上限（23018）和转码参数（14001），夸克能播它就一定能播',
+        '登录态会注入网页（Cookie 同时写进请求头和页面），不用在网页里再登一次',
+        '播放请求补上了 Cookie（之前只有 Referer/UA，转码流很可能因此打不开）',
+      ],
+    ),
     (
       '1.21.1',
       [

@@ -10,6 +10,7 @@ import '../../data/cloud_index.dart';
 import '../../data/quark.dart';
 import '../kit.dart';
 import '../theme.dart';
+import 'web_player_page.dart';
 
 /// 网盘视频播放页：直链播放 + 进度记忆（每 15 秒落一次库）。
 class PlayerPage extends StatefulWidget {
@@ -49,7 +50,7 @@ class _PlayerPageState extends State<PlayerPage> {
   String? _error;
   String? _detail;
 
-  /// 夸克 CDN 要求带 Referer，否则可能 403。
+  /// 夸克 CDN 要求带 Referer，否则可能 403；Cookie 见 [QuarkApi.playHeaders]。
   static const Map<String, String> _headers = {
     'Referer': 'https://pan.quark.cn/',
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
@@ -59,6 +60,9 @@ class _PlayerPageState extends State<PlayerPage> {
   double _speed = 1.0;
   Duration _pos = Duration.zero;
   Duration _dur = Duration.zero;
+
+  /// 当前播放的网盘条目（网页播放器要用它的 fid）
+  CloudEntry? _cur;
 
   @override
   void initState() {
@@ -83,6 +87,7 @@ class _PlayerPageState extends State<PlayerPage> {
         });
         return;
       }
+      _cur = entry;
       final url = await QuarkApi.fetchPlaybackUrl(entry.fid);
       if (url.isEmpty) {
         setState(() {
@@ -91,7 +96,7 @@ class _PlayerPageState extends State<PlayerPage> {
         });
         return;
       }
-      await _player.open(Media(url, httpHeaders: _headers));
+      await _player.open(Media(url, httpHeaders: QuarkApi.playHeaders));
       // 续播：之前看到第几秒
       final resume = item.metaInt('pos');
       if (resume > 3) {
@@ -189,6 +194,18 @@ class _PlayerPageState extends State<PlayerPage> {
         foregroundColor: Colors.white,
         title: Text(widget.item.title, maxLines: 1),
         actions: [
+          IconButton(
+            tooltip: '用夸克网页播放器打开',
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => WebPlayerPage(
+                  title: widget.item.title,
+                  fid: _cur?.fid ?? widget.entry?.fid,
+                ),
+              ),
+            ),
+            icon: const Icon(Icons.public),
+          ),
           TextButton(
             onPressed: () {
               _speed = _speed >= 2.0 ? 1.0 : _speed + 0.5;
@@ -217,6 +234,19 @@ class _PlayerPageState extends State<PlayerPage> {
               Text(_error!,
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white70, fontSize: 14)),
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => WebPlayerPage(
+                      title: widget.item.title,
+                      fid: _cur?.fid ?? widget.entry?.fid,
+                    ),
+                  ),
+                ),
+                icon: const Icon(Icons.public, size: 18),
+                label: const Text('用夸克网页播放器打开'),
+              ),
               if ((_detail ?? '').isNotEmpty) ...[
                 const SizedBox(height: 18),
                 Container(
