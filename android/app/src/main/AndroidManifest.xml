@@ -16,6 +16,11 @@
         android:label="拾间"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Ghosten 引擎：本地网盘代理服务（Go 二进制，com.ghosten.api） -->
+        <service
+            android:name="com.ghosten.api.ApiService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

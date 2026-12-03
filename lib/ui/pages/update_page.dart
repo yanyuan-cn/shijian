@@ -9,10 +9,20 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.22.0';
+  static const String current = '1.23.0';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.23.0',
+      [
+        '接入 Ghosten 引擎：把它的网盘驱动（含夸克逆向、本地代理、直链刷新）整个搬进来了',
+        '夸克的「单文件体积上限 23018」「转码参数 14001」「防盗链 403」现在由引擎处理，我们不再猜',
+        '「我的」新增「影视播放设置」：引擎状态、添加夸克、倍速、自动连播、跳过片头、记忆进度',
+        '设置里可以直接「浏览网盘影视库」，选到文件就用内置播放器放，用来验证引擎通不通',
+        '引擎是随 App 打包的本地服务（arm64/armeabi 各 7–10MB），第一次启动会自己起',
+      ],
+    ),
     (
       '1.22.0',
       [

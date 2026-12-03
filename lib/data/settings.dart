@@ -122,5 +122,9 @@ class Settings {
   static Future<void> setString(String k, String v) => _p.setString(k, v);
   static bool? getBool(String k) => _p.getBool(k);
   static Future<void> setBool(String k, bool v) => _p.setBool(k, v);
+  static int? getInt(String k) => _p.getInt(k);
+  static Future<void> setInt(String k, int v) => _p.setInt(k, v);
+  static double? getDouble(String k) => _p.getDouble(k);
+  static Future<void> setDouble(String k, double v) => _p.setDouble(k, v);
   static Future<void> remove(String k) => _p.remove(k);
 }

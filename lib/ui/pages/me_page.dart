@@ -17,6 +17,7 @@ import '../kit.dart';
 import '../theme.dart';
 import 'quark_page.dart';
 import 'sources_page.dart';
+import 'player_settings_page.dart';
 import 'html_page.dart';
 
 class MePage extends StatefulWidget {
@@ -86,6 +87,11 @@ class _MePageState extends State<MePage> {
                 Navigator.of(context)
                     .push(MaterialPageRoute(builder: (_) => const QuarkPage()))
                     .then((_) => setState(() {}));
+              }),
+              _tile('影视播放设置', '网盘引擎、倍速、跳过片头、播放进度',
+                  Icons.play_circle_outline, () {
+                Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const PlayerSettingsPage()));
               }),
             ]),
             const SizedBox(height: 18),
