@@ -444,12 +444,12 @@ class _ItemSheet extends StatelessWidget {
     if (it.type == ST.movie || it.type == ST.tv) {
       final hits = CloudIndex.matchFor(it.title,
           year: int.tryParse(it.year ?? ''), season: null);
-      if (hits.isNotEmpty) {
-        btns.add(_primary('播放', () {
-          Navigator.pop(context);
-          PlayerPage.open(context, it);
-        }));
-      }
+      // 有没有资源都放一个「播放」：没资源时播放页会提示去网盘扫目录，
+      // 这样海报墙点进来的用户不会以为「这个软件不能播」。
+      btns.add(_primary(hits.isEmpty ? '播放（未找到资源）' : '播放', () {
+        Navigator.pop(context);
+        PlayerPage.open(context, it);
+      }));
     }
     if (it.type == ST.pic) {
       btns.add(_primary('原图', () => showImageViewer(context, [it], 0)));

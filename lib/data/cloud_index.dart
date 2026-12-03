@@ -51,6 +51,8 @@ class CloudIndex {
           year: (e['year'] as num?)?.toInt(),
           season: (e['season'] as num?)?.toInt(),
           episode: (e['episode'] as num?)?.toInt(),
+          dirName: e['dir'] == null ? null : '${e['dir']}',
+          dirTitle: e['dirTitle'] == null ? null : '${e['dirTitle']}',
         );
         map.putIfAbsent(entry.key, () => <CloudEntry>[]).add(entry);
       }
@@ -73,11 +75,12 @@ class CloudIndex {
   static Future<int> scan(String rootFid,
       {String? rootLabel, int depth = 1}) async {
     final found = <CloudEntry>[];
-    final queue = <(String, int)>[(rootFid, 0)];
+    final queue = <(String, int, String)>[(rootFid, 0, rootLabel ?? '')];
     final seen = <String>{};
     while (queue.isNotEmpty) {
       final item = queue.removeAt(0);
       if (!seen.add(item.$1)) continue;
+      final dirName = item.$3;
       List<QuarkFile> list;
       try {
         list = await QuarkApi.list(item.$1);
@@ -86,7 +89,7 @@ class CloudIndex {
       }
       for (final f in list) {
         if (f.isDir) {
-          if (item.$2 < depth) queue.add((f.fid, item.$2 + 1));
+          if (item.$2 < depth) queue.add((f.fid, item.$2 + 1, f.name));
           continue;
         }
         if (!_isVideo(f.name)) continue;
@@ -97,15 +100,34 @@ class CloudIndex {
         } catch (_) {
           parsed = ParsedName(title: f.name, isTv: false);
         }
+        // 有些资源文件名是 01.mkv / 正片.mkv 这种，看不出是哪部片；
+        // 这时用上一级文件夹名再解析一次，作为兜底标题与匹配依据。
+        String? dirTitle;
+        if (dirName.isNotEmpty) {
+          try {
+            final d = parseMediaName(dirName);
+            dirTitle = d.title.isNotEmpty ? d.title : dirName;
+          } catch (_) {
+            dirTitle = dirName;
+          }
+        }
+        final fileTitle = parsed.title;
+        final looksJunk = fileTitle.isEmpty ||
+            fileTitle.length <= 3 ||
+            RegExp(r'^(正片|视频|电影|movie|video|index|main|part)\d*$',
+                    caseSensitive: false)
+                .hasMatch(fileTitle);
         found.add(CloudEntry(
           fid: f.fid,
           name: f.name,
-          title: parsed.title,
+          title: looksJunk && (dirTitle ?? '').isNotEmpty ? dirTitle! : fileTitle,
           isTv: parsed.isTv,
           size: f.size,
           year: parsed.year,
           season: parsed.season,
           episode: parsed.episode,
+          dirName: dirName.isEmpty ? null : dirName,
+          dirTitle: dirTitle,
         ));
       }
     }
@@ -132,7 +154,7 @@ class CloudIndex {
       .replaceAll(RegExp(r'[\s·・\-_:：，,。.（）()\[\]【】、]'), '')
       .toLowerCase();
 
-  /// 给某个影片找资源：先精确标题，再「互相包含」兜底。
+  /// 给某个影片找资源：先精确标题，再「互相包含」兜底，最后用父文件夹名兜底。
   static List<CloudEntry> matchFor(String title,
       {int? year, int? season}) {
     final key = _norm(title);
@@ -142,6 +164,19 @@ class CloudIndex {
       for (final e in _byTitle.entries) {
         if (e.key.contains(key) || key.contains(e.key)) {
           list = e.value;
+          break;
+        }
+      }
+    }
+    // 文件名看不出片名时，用父文件夹名匹配（用户明确要求的兜底）
+    if (list == null) {
+      for (final e in _byTitle.values) {
+        final hit = e.any((f) {
+          final dk = f.dirKey;
+          return dk != null && (dk.contains(key) || key.contains(dk));
+        });
+        if (hit) {
+          list = e;
           break;
         }
       }
@@ -184,6 +219,8 @@ class CloudEntry {
     this.year,
     this.season,
     this.episode,
+    this.dirName,
+    this.dirTitle,
   });
 
   final String fid;
@@ -195,7 +232,24 @@ class CloudEntry {
   final int? season;
   final int? episode;
 
-  String get key => title.replaceAll(RegExp(r'\s+'), '').toLowerCase();
+  /// 上一级文件夹名（有些资源文件名是乱码/编号，只有文件夹名能看出是哪部片）。
+  final String? dirName;
+
+  /// 用文件夹名解析出来的标题（没有就用 dirName 原文）。
+  final String? dirTitle;
+
+  String get key => _normLike(title);
+
+  /// 备用 key：用父文件夹名，供「文件名对不上但文件夹对得上」时匹配。
+  String? get dirKey {
+    final d = dirTitle;
+    if (d == null || d.isEmpty) return null;
+    return _normLike(d);
+  }
+
+  static String _normLike(String s) => s
+      .replaceAll(RegExp(r'[\s·・\-_:：，,。.（）()\[\]【】、]'), '')
+      .toLowerCase();
 
   Map<String, dynamic> toJson() => {
         'fid': fid,
@@ -206,5 +260,7 @@ class CloudEntry {
         'episode': episode,
         'tv': isTv,
         'size': size,
+        'dir': dirName,
+        'dirTitle': dirTitle,
       };
 }

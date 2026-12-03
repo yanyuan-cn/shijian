@@ -159,23 +159,50 @@ class QuarkApi {
   }
 
   /// 取播放直链（有效期很短，播放前现取）。
+  /// 失败时抛 [QuarkError]，message 里带服务端给的原因，方便界面直接显示。
+  static Future<String> fetchPlaybackUrl(String fid) async {
+    Object? lastErr;
+    for (final host in const ['drive-pc.quark.cn', 'drive.quark.cn']) {
+      try {
+        final r = await _dio().post(
+          'https://$host/1/clouddrive/file/download',
+          queryParameters: {'pr': 'ucpro', 'fr': 'pc', 'uc_param_str': ''},
+          data: {'fids': [fid]},
+          options: Options(
+            contentType: Headers.jsonContentType,
+            validateStatus: (s) => true,
+          ),
+        );
+        final data = r.data;
+        if (data is! Map) {
+          lastErr = '返回格式不对（HTTP ${r.statusCode}）';
+          continue;
+        }
+        final code = data['code'];
+        final msg = '${data['message'] ?? ''}'.trim();
+        final list = (data['data'] as List?) ?? const [];
+        if (list.isNotEmpty) {
+          final u = '${list.first['download_url'] ?? ''}'.trim();
+          if (u.isNotEmpty && u != 'null') return u;
+        }
+        // 走到这里说明服务端没给 URL，把它的原话带出去
+        lastErr = msg.isNotEmpty
+            ? msg
+            : (code == 0 ? '服务端没返回下载地址（可能没有直链额度）' : 'code=$code');
+      } catch (e) {
+        lastErr = '$e';
+      }
+    }
+    throw QuarkError('$lastErr');
+  }
+
+  /// 兼容旧调用：失败返回 null。
   static Future<String?> playbackUrl(String fid) async {
-    final r = await _dio().post(
-      'https://drive-pc.quark.cn/1/clouddrive/file/download',
-      queryParameters: {'pr': 'ucpro', 'fr': 'pc', 'uc_param_str': ''},
-      data: jsonEncode({
-        'fids': [fid]
-      }),
-      options: Options(
-        contentType: Headers.jsonContentType,
-        validateStatus: (s) => true,
-      ),
-    );
-    final data = r.data;
-    if (data is! Map) return null;
-    final list = (data['data'] as List?) ?? const [];
-    if (list.isEmpty) return null;
-    return '${list.first['download_url']}';
+    try {
+      return await fetchPlaybackUrl(fid);
+    } catch (_) {
+      return null;
+    }
   }
 }
 

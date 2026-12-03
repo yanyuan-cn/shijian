@@ -9,10 +9,19 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.19.0';
+  static const String current = '1.19.1';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.19.1',
+      [
+        '播放失败时不再只报「会员或直链额度问题」，直接显示夸克服务端返回的原因',
+        '取直链失败会自动换一个域名再试一次（drive-pc → drive）',
+        '匹配升级：文件名看不出片名时（01.mkv、正片.mkv 这类），用上一级文件夹名来匹配',
+        '海报墙点开影片一定有「播放」按钮；没找到资源时按钮写「播放（未找到资源）」并提示去扫目录',
+      ],
+    ),
     (
       '1.19.0',
       [

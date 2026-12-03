@@ -75,8 +75,8 @@ class _PlayerPageState extends State<PlayerPage> {
         });
         return;
       }
-      final url = await QuarkApi.playbackUrl(entry.fid);
-      if (url == null || url.isEmpty || url == 'null') {
+      final url = await QuarkApi.fetchPlaybackUrl(entry.fid);
+      if (url.isEmpty) {
         setState(() {
           _loading = false;
           _error = '取播放地址失败（会员或直链额度问题），稍后再试。';
@@ -121,8 +121,8 @@ class _PlayerPageState extends State<PlayerPage> {
     final at = _pos;
     try {
       await Future<void>.delayed(const Duration(milliseconds: 600));
-      final url = await QuarkApi.playbackUrl(entry.fid);
-      if (url == null || url.isEmpty || url == 'null') return;
+      final url = await QuarkApi.fetchPlaybackUrl(entry.fid);
+      if (url.isEmpty) return;
       await _player.open(Media(url));
       await _player.seek(at);
       if (mounted) {
