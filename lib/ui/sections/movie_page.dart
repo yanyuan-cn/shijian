@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/model.dart';
 import '../../data/app_state.dart';
+import '../../data/cloud_index.dart';
 import '../detail_sheet.dart';
 import '../kit.dart';
 import '../theme.dart';
@@ -207,6 +208,34 @@ class _Poster extends StatelessWidget {
                             fontSize: 9.5,
                             color: Color(0xFFFFD479),
                             fontWeight: FontWeight.w600)),
+                  ),
+                ),
+              // 左下角：网盘里有没有资源
+              if (CloudIndex.matchFor(item.title,
+                      year: int.tryParse(item.year ?? ''))
+                  .isNotEmpty)
+                Positioned(
+                  left: 6,
+                  bottom: 6,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: C.accent.withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.play_arrow_rounded,
+                            size: 11, color: Color(0xFF0B0F16)),
+                        Text('网盘',
+                            style: TextStyle(
+                                fontSize: 9,
+                                color: Color(0xFF0B0F16),
+                                fontWeight: FontWeight.w700)),
+                      ],
+                    ),
                   ),
                 ),
               // 左上角：想看 / 在看 / 看完

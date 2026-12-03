@@ -1,0 +1,203 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../core/scrape.dart';
+import 'quark.dart';
+
+/// 网盘资源索引：把夸克某个目录（含一层子目录）里的视频文件扫一遍，
+/// 按「解析出来的标题」建索引，用来看某个影视有没有资源、能不能播。
+///
+/// 索引落成一个 json 文件，不改数据库结构。
+class CloudIndex {
+  CloudIndex._();
+
+  static Map<String, List<CloudEntry>> _byTitle = {};
+  static int _scannedAt = 0;
+  static String _rootName = '';
+
+  static List<CloudEntry> get all =>
+      _byTitle.values.expand((e) => e).toList(growable: false);
+
+  static int get count => all.length;
+  static int get scannedAt => _scannedAt;
+  static String get rootName => _rootName;
+
+  static Future<File> _file() async {
+    final dir = await getApplicationSupportDirectory();
+    return File(p.join(dir.path, 'cloud_index.json'));
+  }
+
+  static Future<void> load() async {
+    try {
+      final f = await _file();
+      if (!await f.exists()) return;
+      final raw = jsonDecode(await f.readAsString());
+      if (raw is! Map) return;
+      _scannedAt = (raw['at'] as num?)?.toInt() ?? 0;
+      _rootName = '${raw['root'] ?? ''}';
+      final items = (raw['items'] as List?) ?? const [];
+      final map = <String, List<CloudEntry>>{};
+      for (final e in items) {
+        if (e is! Map) continue;
+        final entry = CloudEntry(
+          fid: '${e['fid']}',
+          name: '${e['name']}',
+          title: '${e['title']}',
+          isTv: e['tv'] == true,
+          size: (e['size'] as num?)?.toInt() ?? 0,
+          year: (e['year'] as num?)?.toInt(),
+          season: (e['season'] as num?)?.toInt(),
+          episode: (e['episode'] as num?)?.toInt(),
+        );
+        map.putIfAbsent(entry.key, () => <CloudEntry>[]).add(entry);
+      }
+      _byTitle = map;
+    } catch (_) {
+      // 索引坏了就当空的，不影响主流程
+    }
+  }
+
+  static Future<void> _save() async {
+    final f = await _file();
+    await f.writeAsString(jsonEncode({
+      'at': _scannedAt,
+      'root': _rootName,
+      'items': all.map((e) => e.toJson()).toList(),
+    }));
+  }
+
+  /// 扫描指定目录。depth 控制递归层数（1 = 根 + 一层子目录）。
+  static Future<int> scan(String rootFid,
+      {String? rootLabel, int depth = 1}) async {
+    final found = <CloudEntry>[];
+    final queue = <(String, int)>[(rootFid, 0)];
+    final seen = <String>{};
+    while (queue.isNotEmpty) {
+      final item = queue.removeAt(0);
+      if (!seen.add(item.$1)) continue;
+      List<QuarkFile> list;
+      try {
+        list = await QuarkApi.list(item.$1);
+      } catch (_) {
+        continue;
+      }
+      for (final f in list) {
+        if (f.isDir) {
+          if (item.$2 < depth) queue.add((f.fid, item.$2 + 1));
+          continue;
+        }
+        if (!_isVideo(f.name)) continue;
+        final parsed = parseMediaName(f.name);
+        found.add(CloudEntry(
+          fid: f.fid,
+          name: f.name,
+          title: parsed.title,
+          isTv: parsed.isTv,
+          size: f.size,
+          year: parsed.year,
+          season: parsed.season,
+          episode: parsed.episode,
+        ));
+      }
+    }
+    final map = <String, List<CloudEntry>>{};
+    for (final e in found) {
+      map.putIfAbsent(e.key, () => <CloudEntry>[]).add(e);
+    }
+    for (final list in map.values) {
+      list.sort((a, b) => (a.episode ?? 0).compareTo(b.episode ?? 0));
+    }
+    _byTitle = map;
+    _rootName = rootLabel ?? _rootName;
+    _scannedAt = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    await _save();
+    return found.length;
+  }
+
+  static bool _isVideo(String name) => RegExp(
+        r'\.(mp4|mkv|avi|mov|wmv|flv|ts|m2ts|rmvb|webm)$',
+        caseSensitive: false,
+      ).hasMatch(name);
+
+  static String _norm(String s) =>
+      s.replaceAll(RegExp(r'\s+'), '').toLowerCase();
+
+  /// 给某个影片找资源：先精确标题，再「互相包含」兜底。
+  static List<CloudEntry> matchFor(String title,
+      {int? year, int? season}) {
+    final key = _norm(title);
+    if (key.isEmpty) return const [];
+    List<CloudEntry>? list = _byTitle[key];
+    if (list == null) {
+      for (final e in _byTitle.entries) {
+        if (e.key.contains(key) || key.contains(e.key)) {
+          list = e.value;
+          break;
+        }
+      }
+    }
+    if (list == null) return const [];
+    var out = list;
+    if (year != null) {
+      final same = out.where((f) => f.year == null || f.year == year).toList();
+      if (same.isNotEmpty) out = same;
+    }
+    if (season != null) {
+      final same =
+          out.where((f) => f.season == null || f.season == season).toList();
+      if (same.isNotEmpty) out = same;
+    }
+    return out;
+  }
+
+  /// 剧集：取「已看集数之后」的那一集，没有就回到第一集。
+  static CloudEntry? nextEpisode(String title, int? season, int seenEps,
+      {int? year}) {
+    final list = matchFor(title, year: year, season: season);
+    if (list.isEmpty) return null;
+    final sorted = [...list]
+      ..sort((a, b) => (a.episode ?? 0).compareTo(b.episode ?? 0));
+    for (final e in sorted) {
+      if ((e.episode ?? 0) > seenEps) return e;
+    }
+    return sorted.first;
+  }
+}
+
+class CloudEntry {
+  const CloudEntry({
+    required this.fid,
+    required this.name,
+    required this.title,
+    required this.isTv,
+    required this.size,
+    this.year,
+    this.season,
+    this.episode,
+  });
+
+  final String fid;
+  final String name;
+  final String title;
+  final bool isTv;
+  final int size;
+  final int? year;
+  final int? season;
+  final int? episode;
+
+  String get key => title.replaceAll(RegExp(r'\s+'), '').toLowerCase();
+
+  Map<String, dynamic> toJson() => {
+        'fid': fid,
+        'name': name,
+        'title': title,
+        'year': year,
+        'season': season,
+        'episode': episode,
+        'tv': isTv,
+        'size': size,
+      };
+}

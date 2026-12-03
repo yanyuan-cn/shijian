@@ -8,8 +8,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/model.dart';
 import '../data/app_state.dart';
+import '../data/cloud_index.dart';
 import '../platform/image_out.dart';
 import 'form/item_form.dart';
+import 'pages/player_page.dart';
 import 'kit.dart';
 import 'reader/reader_page.dart';
 import 'sections/book_detail.dart';
@@ -437,6 +439,17 @@ class _ItemSheet extends StatelessWidget {
     }
     if (it.type == ST.link && it.sourceUrl != null) {
       btns.add(_primary('打开链接', () => _open(context, it.sourceUrl!)));
+    }
+    // 影视：网盘里有资源就能直接播（取直链 → media_kit 播放，进度回写本条）
+    if (it.type == ST.movie || it.type == ST.tv) {
+      final hits = CloudIndex.matchFor(it.title,
+          year: int.tryParse(it.year ?? ''), season: null);
+      if (hits.isNotEmpty) {
+        btns.add(_primary('播放', () {
+          Navigator.pop(context);
+          PlayerPage.open(context, it);
+        }));
+      }
     }
     if (it.type == ST.pic) {
       btns.add(_primary('原图', () => showImageViewer(context, [it], 0)));

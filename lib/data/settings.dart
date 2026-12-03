@@ -36,6 +36,18 @@ class Settings {
   static String get gbKey => _p.getString('gbKey') ?? '';
   static set gbKey(String v) => _p.setString('gbKey', v.trim());
 
+  /// 万维易源（ShowAPI）的 appKey：ISBN 查询一级源，国内毫秒级。
+  /// 默认就是用户自己申请的那个，可在「数据源与网络」里改。
+  static String get showApiKey =>
+      _p.getString('showApiKey') ?? 'e9aee45D9184488Cb370b23E74a88187';
+  static set showApiKey(String v) => _p.setString('showApiKey', v.trim());
+
+  /// 夸克网盘里放影视的目录（fid + 显示名）。
+  static String get quarkRootFid => _p.getString('quarkRootFid') ?? '0';
+  static set quarkRootFid(String v) => _p.setString('quarkRootFid', v);
+  static String get quarkRootName => _p.getString('quarkRootName') ?? '根目录';
+  static set quarkRootName(String v) => _p.setString('quarkRootName', v);
+
   static String get omdbKey => _p.getString('omdbKey') ?? '';
   static set omdbKey(String v) => _p.setString('omdbKey', v.trim());
 

@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/model.dart';
 import '../../data/app_state.dart';
+import '../../data/cloud_index.dart';
 import '../detail_sheet.dart';
 import '../kit.dart';
 import '../theme.dart';
@@ -167,6 +168,34 @@ class _Card extends StatelessWidget {
                   ),
                 ),
               ),
+              // 左上角：网盘里有没有资源
+              if (CloudIndex.matchFor(item.title,
+                      year: int.tryParse(item.year ?? ''))
+                  .isNotEmpty)
+                Positioned(
+                  left: 12,
+                  top: 12,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: C.accent.withValues(alpha: 0.85),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.play_arrow_rounded,
+                            size: 12, color: Color(0xFF0B0F16)),
+                        Text('网盘',
+                            style: TextStyle(
+                                fontSize: 9.5,
+                                color: Color(0xFF0B0F16),
+                                fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                  ),
+                ),
               // 右上角：想看 / 在看 / 看完
               Positioned(
                 right: 12,

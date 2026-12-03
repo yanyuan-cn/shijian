@@ -9,10 +9,20 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.16.0';
+  static const String current = '1.17.0';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.17.0',
+      [
+        '影视：海报角上多了「网盘」标记——夸克网盘里扫到这部片子就会亮',
+        '影视：详情页多了「播放」按钮，直接用网盘资源播（接着上次的进度，播完自动存进度和已看集数）',
+        '我的：新增「网盘（夸克）」，扫码登录 → 选影视目录 → 扫一遍建索引',
+        '图书：ISBN 匹配改成万维易源（中文书命中率比 Open Library 高很多），带作者/出版社/出版日期/封面/简介',
+        '新增文件名解析：S01E02、第3集、第2季、年份、分辨率/字幕组这类都能认出来',
+      ],
+    ),
     (
       '1.16.0',
       [

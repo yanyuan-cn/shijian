@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import '../core/ids.dart';
 import '../core/model.dart';
 import 'blob_store.dart';
+import 'cloud_index.dart';
 import 'db.dart';
 import 'repo.dart';
 import 'seed.dart';
@@ -32,6 +33,7 @@ class App extends ChangeNotifier {
   Future<void> init({Directory? baseDir}) async {
     try {
       await Settings.init();
+    await CloudIndex.load();
     Settings.seedDefaultProxy();
       supportDir = baseDir ?? await getApplicationSupportDirectory();
       blobs = await BlobStore.open(supportDir);

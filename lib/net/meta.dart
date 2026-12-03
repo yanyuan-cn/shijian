@@ -12,6 +12,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 
+import '../core/isbn.dart';
 import '../data/settings.dart';
 
 Dio buildDio({bool meta = true}) {
@@ -173,6 +174,7 @@ class MetaService {
   }
 
   static final List<MetaProvider> providers = [
+    _ShowApiIsbn(),
     // 中文书优先走 NeoDB（结构化 JSON、ISBN 精确、封面无防盗链），
     // 再退 Open Library；Google Books 匿名配额为 0，只在填了 Key 时才有用。
     _NeoDb(),
@@ -417,6 +419,66 @@ class _NeoDb implements MetaProvider {
     final names = a.map((e) => e.toString()).where((e) => e.isNotEmpty);
     if (names.isEmpty) return null;
     return names.join(' / ');
+  }
+}
+
+/// 万维易源（ShowAPI）ISBN 查询：国内毫秒级，字段含封面，作为一级源。
+class _ShowApiIsbn implements MetaProvider {
+  @override
+  String get id => 'showapi';
+  @override
+  String get label => '万维易源';
+  @override
+  bool supports(String type) => type == 'book';
+
+  @override
+  Future<List<MetaCandidate>> search(String type, String q) async {
+    final raw = q.replaceAll(RegExp(r'[^0-9Xx]'), '').toUpperCase();
+    if (raw.length != 10 && raw.length != 13) return const [];
+    final isbn = Isbn.to13(raw) ?? raw;
+    final key = Settings.showApiKey.trim();
+    if (key.isEmpty) return const [];
+    final r = await MetaService._dio.post(
+      'https://route.showapi.com/1626-1',
+      data: {'appKey': key, 'isbn': isbn},
+      options: Options(
+        contentType: Headers.formUrlEncodedContentType,
+        validateStatus: (s) => s != null && s < 500,
+      ),
+    );
+    final body = r.data;
+    if (body is! Map) return const [];
+    final data = body['showapi_res_body']?['data'];
+    if (data is! Map) return const [];
+    String pick(List<String> keys) {
+      for (final k in keys) {
+        final v = data[k];
+        if (v != null && '$v'.trim().isNotEmpty) return '$v'.trim();
+      }
+      return '';
+    }
+
+    final title = pick(['bookName', 'title', 'name']);
+    if (title.isEmpty) return const [];
+    final img = pick(['img', 'image', 'cover', 'pic']);
+    return [
+      MetaCandidate(
+        provider: id,
+        id: isbn,
+        title: title,
+        creator: pick(['author', 'authors', 'writer']),
+        year: RegExp(r'\d{4}').firstMatch(pick(['pubdate', 'pubDate', 'publishDate']))?.group(0),
+        rating: pick(['score', 'rating']),
+        note: pick(['summary', 'intro', 'desc']),
+        coverUrl: img.isEmpty ? null : img,
+        sourceUrl: null,
+        meta: {
+          'isbn': isbn,
+          'publisher': pick(['publisher', 'press']),
+          'price': pick(['price']),
+        },
+      ),
+    ];
   }
 }
 

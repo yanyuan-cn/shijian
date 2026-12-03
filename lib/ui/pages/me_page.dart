@@ -8,12 +8,14 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../core/model.dart';
 import '../../data/app_state.dart';
+import '../../data/cloud_index.dart';
 import '../../data/settings.dart';
 import '../../data/zip_io.dart';
 import '../../platform/updater.dart';
 import 'update_page.dart';
 import '../kit.dart';
 import '../theme.dart';
+import 'quark_page.dart';
 import 'sources_page.dart';
 import 'html_page.dart';
 
@@ -77,6 +79,13 @@ class _MePageState extends State<MePage> {
                   () {
                 Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const SourcesPage()));
+              }),
+              _tile('网盘（夸克）',
+                  CloudIndex.count > 0 ? '已索引 ${CloudIndex.count} 个视频' : '扫码登录，影视直接从网盘播',
+                  Icons.video_library_outlined, () {
+                Navigator.of(context)
+                    .push(MaterialPageRoute(builder: (_) => const QuarkPage()))
+                    .then((_) => setState(() {}));
               }),
             ]),
             const SizedBox(height: 18),
