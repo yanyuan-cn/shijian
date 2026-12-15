@@ -74,6 +74,35 @@ class Settings {
   static bool get autoMatch => _p.getBool('autoMatch') ?? true;
   static set autoMatch(bool v) => _p.setBool('autoMatch', v);
 
+  // ---------- 影视刮削（引擎 v3）----------
+  static bool get scrapePreferTmdb => _p.getBool('scrapePreferTmdb') ?? true;
+  static set scrapePreferTmdb(bool v) => _p.setBool('scrapePreferTmdb', v);
+  static bool get scrapeAuto => _p.getBool('scrapeAuto') ?? true;
+  static set scrapeAuto(bool v) => _p.setBool('scrapeAuto', v);
+  static bool get scrapeDouban => _p.getBool('scrapeDouban') ?? true;
+  static set scrapeDouban(bool v) => _p.setBool('scrapeDouban', v);
+  static bool get scrapeMaoyan => _p.getBool('scrapeMaoyan') ?? true;
+  static set scrapeMaoyan(bool v) => _p.setBool('scrapeMaoyan', v);
+  static bool get scrapeWmdb => _p.getBool('scrapeWmdb') ?? true;
+  static set scrapeWmdb(bool v) => _p.setBool('scrapeWmdb', v);
+
+  /// TMDB 接口/图片地址（国内直连不稳时可换成可用的镜像）。
+  static String get tmdbApiBase =>
+      _p.getString('tmdbApiBase') ?? 'https://api.themoviedb.org/3';
+  static set tmdbApiBase(String v) => _p.setString('tmdbApiBase', v.trim());
+  static String get tmdbImageBase =>
+      _p.getString('tmdbImageBase') ?? 'https://image.tmdb.org/t/p/w500';
+  static set tmdbImageBase(String v) =>
+      _p.setString('tmdbImageBase', v.trim());
+
+  // ---------- 播放器 ----------
+  /// 默认清晰度：auto / original / 4k / 2k / super / high / normal / low
+  static String get playerQuality =>
+      _p.getString('playerQuality') ?? 'auto';
+  static set playerQuality(String v) => _p.setString('playerQuality', v);
+  static bool get playerOnlineSub => _p.getBool('playerOnlineSub') ?? true;
+  static set playerOnlineSub(bool v) => _p.setBool('playerOnlineSub', v);
+
   // ---------- 图集分类 ----------
   /// 用户建过的分类名（图片的 cat 仍是自由文本，这份只是用来让空分类也留得住）。
   static List<String> get picCats =>

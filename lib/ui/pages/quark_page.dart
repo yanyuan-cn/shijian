@@ -8,6 +8,7 @@ import '../../data/app_state.dart';
 import '../../data/cloud_index.dart';
 import '../../data/quark.dart';
 import '../../data/settings.dart';
+import '../../net/scrape_v3.dart';
 import '../kit.dart';
 import '../theme.dart';
 import 'player_page.dart';
@@ -522,8 +523,60 @@ class _QuarkPageState extends State<QuarkPage> {
       setState(() {});
     } catch (e) {
       if (mounted) toast(context, '扫描失败：$e');
+      return;
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+    if (!Settings.scrapeAuto) return;
+    await _autoScrape();
+  }
+
+  Future<void> _autoScrape() async {
+    if (!mounted) return;
+    final hint = ValueNotifier<String>('准备刮削…');
+    var stop = false;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        backgroundColor: C.panel,
+        title: Text('正在刮削影视信息',
+            style: TextStyle(color: C.text, fontSize: 15)),
+        content: ValueListenableBuilder<String>(
+          valueListenable: hint,
+          builder: (_, v, __) =>
+              Text(v, style: TextStyle(color: C.text2, fontSize: 12.5)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              stop = true;
+            },
+            child: const Text('停止'),
+          ),
+        ],
+      ),
+    );
+    try {
+      final changed = await ScrapeEngine.batch(
+        onProgress: (done, total, title) {
+          hint.value = total == 0
+              ? '没有需要刮削的条目'
+              : '$done / $total${title.isEmpty ? '' : ' · $title'}';
+        },
+        shouldStop: () => stop,
+      );
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        toast(context, '刮削完成，更新 $changed 条');
+      }
+    } catch (e) {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+        toast(context, '刮削失败：$e');
+      }
+    } finally {
+      hint.dispose();
     }
   }
 

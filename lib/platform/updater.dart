@@ -27,75 +27,226 @@ class _Release {
   final String pageUrl;
 }
 
+class _Asset {
+  _Asset(this.name, this.url, this.size);
+  final String name;
+  final String url;
+  final int size;
+}
+
 class Updater {
+  static const _webUa =
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+  static Dio _dio({String ua = _webUa, bool follow = true, int redirects = 6}) =>
+      Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 20),
+        followRedirects: follow,
+        maxRedirects: redirects,
+        headers: {
+          'Accept': 'application/vnd.github+json, text/html, */*',
+          'User-Agent': ua,
+        },
+        validateStatus: (s) => s != null && s < 500,
+      ));
+
   /// [manual] 为 true 时，即使没有新版本也会给个反馈；静默检查则完全闭嘴。
+  ///
+  /// 三级查询（参考 QuarkBox UpdateService）：
+  /// ① GitHub Web：访问 `/releases/latest` 看 302 的 Location 拿 tag，
+  ///    再从 `/releases/expanded_assets/{tag}` 页面里抓 APK 链接（不受 API 限流影响）；
+  /// ② GitHub REST API `/releases/latest`（有更新说明和附件大小）；
+  /// ③ jsDelivr 上的 release-manifest.json（国内较易访问，作为兜底）。
   static Future<void> check(BuildContext context, {bool manual = false}) async {
     final pkg = await PackageInfo.fromPlatform();
     final current = pkg.version;
     try {
-      final r = await Dio(BaseOptions(
-        connectTimeout: const Duration(seconds: 10),
-        receiveTimeout: const Duration(seconds: 20),
-        headers: {
-          'Accept': 'application/vnd.github+json',
-          'User-Agent': 'shijian/$current',
-        },
-      )).get('https://api.github.com/repos/${Settings.updateRepo}/releases/latest');
-
-      final data = r.data as Map;
-      final tag = (data['tag_name'] ?? '').toString();
-      final ver = _clean(tag);
-      if (ver.isEmpty) throw StateError('发布里没有版本号');
+      final rel = await _fetchRelease();
+      final ver = rel.tag;
       if (_cmp(ver, current) <= 0) {
         if (manual && context.mounted) toast(context, '已经是最新版 $current');
         return;
       }
       if (Settings.skippedVersion == ver && !manual) return;
-
-      String? apk;
-      var size = 0;
-      final assets = ((data['assets'] as List?) ?? const [])
-          .whereType<Map>()
-          .where((a) => (a['name'] ?? '').toString().endsWith('.apk'))
-          .toList();
-      // 按设备 ABI 挑分包：arm64-v8a / armeabi-v7a / x86_64 / x86。
-      // 装错架构的包 PackageInstaller 会静默失败，这是最容易踩的坑。
-      final abi = (await deviceAbi()).toLowerCase();
-      String want() {
-        if (abi.contains('arm64')) return 'arm64';
-        if (abi.contains('armeabi')) return 'armeabi';
-        if (abi.contains('x86_64')) return 'x86_64';
-        if (abi.contains('x86')) return 'x86_';
-        return 'universal';
-      }
-
-      final wanted = want();
-      int weight(Map m) {
-        final n = (m['name'] ?? '').toString().toLowerCase();
-        if (n.contains(wanted)) return 0;
-        if (n.contains('universal')) return 1;
-        return 2;
-      }
-
-      assets.sort((a, b) => weight(a).compareTo(weight(b)));
-      if (assets.isNotEmpty) {
-        apk = (assets.first['browser_download_url'] ?? '').toString();
-        size = ((assets.first['size'] as num?) ?? 0).toInt();
-      }
-      final rel = _Release(
-        ver,
-        (data['body'] ?? '').toString(),
-        apk,
-        size,
-        (data['html_url'] ?? '').toString(),
-      );
       if (!context.mounted) return;
       await _showUpdate(context, rel, current);
     } catch (e) {
       if (manual && context.mounted) {
-        toast(context, '检查更新失败（网络或仓库地址没配好）');
+        toast(
+            context,
+            '暂时无法连接更新服务器（网络受限或 GitHub 接口限流），'
+            '请检查网络或代理后重试');
       }
     }
+  }
+
+  static Future<_Release> _fetchRelease() async {
+    final repo = Settings.updateRepo;
+    final abi = (await deviceAbi()).toLowerCase();
+    Object? last;
+
+    // ① GitHub Web：302 → tag，再抓 expanded_assets 里的 APK 链接
+    try {
+      final tag = _clean(await _webLatestTag(repo));
+      if (tag.isNotEmpty) {
+        var assets = <_Asset>[];
+        try {
+          assets = await _apiAssets(repo, tag);
+        } catch (_) {}
+        if (assets.isEmpty) assets = await _webAssets(repo, tag);
+        if (assets.isNotEmpty) {
+          return _makeRelease(
+            tag,
+            '',
+            assets,
+            abi,
+            'https://github.com/$repo/releases/tag/$tag',
+          );
+        }
+      }
+    } catch (e) {
+      last = e;
+    }
+
+    // ② GitHub REST API
+    try {
+      final r = await _dio().get(
+        'https://api.github.com/repos/$repo/releases/latest',
+      );
+      final data = r.data;
+      if (data is Map) {
+        final tag = _clean((data['tag_name'] ?? '').toString());
+        final assets = _parseAssets(data['assets']);
+        if (tag.isNotEmpty && assets.isNotEmpty) {
+          return _makeRelease(
+            tag,
+            (data['body'] ?? '').toString(),
+            assets,
+            abi,
+            (data['html_url'] ?? '').toString(),
+          );
+        }
+      }
+      last = StateError('API 没拿到版本或附件');
+    } catch (e) {
+      last = e;
+    }
+
+    // ③ 清单兜底：jsDelivr 上的 release-manifest.json
+    try {
+      final r = await _dio().get(
+        'https://cdn.jsdelivr.net/gh/$repo@main/release-manifest.json',
+      );
+      final m = r.data;
+      if (m is Map) {
+        final tag = _clean((m['version'] ?? m['tag'] ?? '').toString());
+        final assets = _parseAssets(m['assets']);
+        if (tag.isNotEmpty && assets.isNotEmpty) {
+          return _makeRelease(
+            tag,
+            (m['notes'] ?? m['body'] ?? '').toString(),
+            assets,
+            abi,
+            'https://github.com/$repo/releases',
+          );
+        }
+      }
+      last = StateError('清单里没有版本或附件');
+    } catch (e) {
+      last = e;
+    }
+    throw StateError('${last ?? '无法连接更新服务器'}');
+  }
+
+  static List<_Asset> _parseAssets(Object? raw) {
+    final list = <_Asset>[];
+    if (raw is List) {
+      for (final a in raw) {
+        if (a is Map) {
+          final name = '${a['name'] ?? ''}'.trim();
+          final url = '${a['url'] ?? a['browser_download_url'] ?? ''}'.trim();
+          final size = ((a['size'] as num?) ?? 0).toInt();
+          if (url.isNotEmpty) {
+            list.add(_Asset(name.isNotEmpty ? name : url.split('/').last, url, size));
+          }
+        }
+      }
+    }
+    return list;
+  }
+
+  static Future<String> _webLatestTag(String repo) async {
+    final r = await _dio(follow: false).get(
+      'https://github.com/$repo/releases/latest',
+    );
+    final loc = r.headers.value('location') ??
+        r.headers.value('Location') ??
+        '${r.data}';
+    final m = RegExp(r'/releases/tag/([^/?#\s]+)').firstMatch(loc);
+    return m?.group(1) ?? '';
+  }
+
+  static Future<List<_Asset>> _webAssets(String repo, String tag) async {
+    final r = await _dio().get(
+      'https://github.com/$repo/releases/expanded_assets/$tag',
+    );
+    final html = '${r.data ?? ''}';
+    final out = <_Asset>[];
+    final re = RegExp(r'href="([^"]*/releases/download/[^"]+\.apk)"');
+    for (final m in re.allMatches(html)) {
+      final href = m.group(1)!;
+      final url = href.startsWith('http') ? href : 'https://github.com$href';
+      final name = Uri.decodeComponent(url.split('/').last);
+      out.add(_Asset(name, url, 0));
+    }
+    return out;
+  }
+
+  static Future<List<_Asset>> _apiAssets(String repo, String tag) async {
+    final r = await _dio().get(
+      'https://api.github.com/repos/$repo/releases/tags/${Uri.encodeComponent(tag)}',
+    );
+    final data = r.data;
+    if (data is Map) return _parseAssets(data['assets']);
+    return const [];
+  }
+
+  static _Release _makeRelease(
+    String tag,
+    String notes,
+    List<_Asset> assets,
+    String abi,
+    String pageUrl,
+  ) {
+    final apks =
+        assets.where((a) => a.name.toLowerCase().endsWith('.apk')).toList();
+    String want = 'universal';
+    if (abi.contains('arm64')) {
+      want = 'arm64';
+    } else if (abi.contains('armeabi')) {
+      want = 'armeabi';
+    } else if (abi.contains('x86_64')) {
+      want = 'x86_64';
+    } else if (abi.contains('x86')) {
+      want = 'x86_';
+    }
+    int weight(_Asset a) {
+      final n = a.name.toLowerCase();
+      if (n.contains(want)) return 0;
+      if (n.contains('universal')) return 1;
+      return 2;
+    }
+
+    apks.sort((a, b) => weight(a).compareTo(weight(b)));
+    final pick = apks.isEmpty ? null : apks.first;
+    return _Release(
+      tag,
+      notes,
+      pick?.url,
+      pick?.size ?? 0,
+      pageUrl,
+    );
   }
 
   static Future<void> _showUpdate(

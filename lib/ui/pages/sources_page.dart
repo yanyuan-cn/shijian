@@ -25,6 +25,11 @@ class _SourcesPageState extends State<SourcesPage> {
   final _proxy = TextEditingController(text: Settings.proxy ?? '');
   bool _auto = Settings.autoMatch;
   bool _proxyMetaOnly = Settings.proxyOnlyMeta;
+  bool _preferTmdb = Settings.scrapePreferTmdb;
+  bool _scrapeAuto = Settings.scrapeAuto;
+  bool _douban = Settings.scrapeDouban;
+  bool _maoyan = Settings.scrapeMaoyan;
+  bool _wmdb = Settings.scrapeWmdb;
   String _testing = '';
 
   @override
@@ -61,6 +66,31 @@ class _SourcesPageState extends State<SourcesPage> {
           const SizedBox(height: 6),
           _hint('关掉之后，添加时只显示「匹配数据源」按钮，不会自动发请求 —— 国内网络不稳时建议关。'),
           const SizedBox(height: 22),
+          _label('影视刮削'),
+          _switchTile('优先用 TMDB 刮削', _preferTmdb, (v) {
+            setState(() => _preferTmdb = v);
+            Settings.scrapePreferTmdb = v;
+          }),
+          _switchTile('扫完网盘自动刮削', _scrapeAuto, (v) {
+            setState(() => _scrapeAuto = v);
+            Settings.scrapeAuto = v;
+          }),
+          _switchTile('豆瓣（rexxar / suggest）', _douban, (v) {
+            setState(() => _douban = v);
+            Settings.scrapeDouban = v;
+          }),
+          _switchTile('猫眼', _maoyan, (v) {
+            setState(() => _maoyan = v);
+            Settings.scrapeMaoyan = v;
+          }),
+          _switchTile('WMDB（兜底）', _wmdb, (v) {
+            setState(() => _wmdb = v);
+            Settings.scrapeWmdb = v;
+          }),
+          const SizedBox(height: 6),
+          _hint('刮削引擎 v3：先按标题/文件名匹配（支持反和谐掩码、别名、年份），'
+              '再补海报与简介。详情页可随时「重新刮削」，应用后会锁定不被覆盖。'),
+          const SizedBox(height: 22),
           _label('网络'),
           _field('HTTP 代理 / 中转地址', _proxy,
               '两种都行：代理填 127.0.0.1:7890；中转填 https://meta.你的域名'),
@@ -74,8 +104,13 @@ class _SourcesPageState extends State<SourcesPage> {
               _btn('保存', () {
                 Settings.tmdbKey = _tmdb.text.trim();
                 Settings.omdbKey = _omdb.text.trim();
-    Settings.gbKey = _gb.text.trim();
+                Settings.gbKey = _gb.text.trim();
                 Settings.proxy = _proxy.text.trim();
+                Settings.scrapePreferTmdb = _preferTmdb;
+                Settings.scrapeAuto = _scrapeAuto;
+                Settings.scrapeDouban = _douban;
+                Settings.scrapeMaoyan = _maoyan;
+                Settings.scrapeWmdb = _wmdb;
                 toast(context, '已保存');
               }),
               const SizedBox(width: 10),

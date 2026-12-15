@@ -9,10 +9,22 @@ import '../theme.dart';
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key});
 
-  static const String current = '1.24.0';
+  static const String current = '1.25.0';
 
   /// 更新日志：新的在最上面。
   static const List<(String, List<String>)> log = [
+    (
+      '1.25.0',
+      [
+        '影视刮削换成 v3：TMDB + 豆瓣 + 猫眼多源比对，掩码片名（如「黑丨镜」）能认出来，别名（复联/钢炼/权游）也能匹配',
+        '网盘扫完自动刮削：扫完视频后自动按文件名匹配海报/评分/简介/导演/演员/年份，匹配不到再换源',
+        '详情页新增「重新刮削」，单个条目可手动重刷；结果会锁定，下次扫描不会覆盖你改过的信息',
+        '播放器升级成完整版：多清晰度切换、内嵌/本地/在线字幕（迅雷字幕索引）、音轨切换、选集、自动连播',
+        '播放器新操作：双击左右快进快退、横滑拖动进度、左侧下滑亮度、右侧下滑音量、横竖屏切换、画中画、锁定、统计信息',
+        '夸克直链接口改用 PC 客户端 UA + file/v2/play 全清晰度请求，修复 23018 体积上限与画质差',
+        '检查更新升级成三级查询：GitHub 网页重定向 → REST API → jsDelivr 清单，接口被限流也能查到新版本',
+      ],
+    ),
     (
       '1.24.0',
       [

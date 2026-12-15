@@ -71,6 +71,23 @@ class MainActivity : FlutterActivity() {
                         "abi" -> result.success(
                             android.os.Build.SUPPORTED_ABIS.firstOrNull() ?: ""
                         )
+                        "setBrightness" -> {
+                            val v = (args["value"] as? Number)?.toFloat() ?: -1f
+                            window.attributes = window.attributes.apply {
+                                screenBrightness = if (v < 0f) -1f else v.coerceIn(0.01f, 1f)
+                            }
+                            result.success(true)
+                        }
+                        "enterPip" -> {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                val params = android.app.PictureInPictureParams.Builder()
+                                    .setAspectRatio(android.util.Rational(16, 9))
+                                    .build()
+                                result.success(enterPictureInPictureMode(params))
+                            } else {
+                                result.success(false)
+                            }
+                        }
                         "installSettings" -> {
                             openInstallSettings()
                             result.success(true)

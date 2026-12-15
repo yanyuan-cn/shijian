@@ -10,6 +10,7 @@ import '../core/model.dart';
 import '../data/app_state.dart';
 import '../data/cloud_index.dart';
 import '../data/engine.dart';
+import '../net/scrape_v3.dart';
 import '../platform/image_out.dart';
 import 'form/item_form.dart';
 import 'pages/player_page.dart';
@@ -441,9 +442,10 @@ class _ItemSheet extends StatelessWidget {
     if (it.type == ST.link && it.sourceUrl != null) {
       btns.add(_primary('打开链接', () => _open(context, it.sourceUrl!)));
     }
-    // 影视：直接用引擎播（夸克的体积上限/转码/防盗链都由引擎处理）
+    // 影视：走完整播放器（多清晰度/字幕/选集/连播）；没有网盘索引时用引擎兜底
     if (it.type == ST.movie || it.type == ST.tv) {
       btns.add(_primary('播放', () => _playWithEngine(context, it)));
+      btns.add(_ghost('重新刮削', () => _rescrape(context, it)));
     }
     if (it.type == ST.pic) {
       btns.add(_primary('原图', () => showImageViewer(context, [it], 0)));
@@ -567,9 +569,18 @@ class SectionSpecView {
   }
 }
 
-/// 用网盘引擎播放：找片源 → 取地址 → 交给 mpv（media_kit）放
+/// 播放：优先走网盘索引（PlayerPage 多清晰度/字幕/选集）；没索引时用引擎兜底。
 Future<void> _playWithEngine(BuildContext context, Item it) async {
+  final year = it.year == null ? null : int.tryParse(it.year!);
+  final season = it.metaInt('season') == 0 ? null : it.metaInt('season');
+  final hits = CloudIndex.matchFor(it.title, year: year, season: season);
+  if (hits.isNotEmpty) {
+    await PlayerPage.open(context, it);
+    return;
+  }
+
   final hint = ValueNotifier<String>('正在找片源…');
+  if (!context.mounted) return;
   showDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -600,7 +611,7 @@ Future<void> _playWithEngine(BuildContext context, Item it) async {
     if (id == null) {
       if (context.mounted) Navigator.of(context).pop();
       if (context.mounted) {
-        toast(context, Engine.lastError ?? '网盘引擎没起来，去「影视播放设置」看看');
+        toast(context, Engine.lastError ?? '网盘里没找到片源，先去「网盘」里扫一次目录');
       }
       return;
     }
@@ -615,18 +626,66 @@ Future<void> _playWithEngine(BuildContext context, Item it) async {
       return;
     }
     if (!context.mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => EnginePlayerPage(
-          title: it.title,
-          url: f.url.toString(),
-          fid: f.id,
-        ),
-      ),
-    );
+    await PlayerPage.open(context, it, directUrl: f.url.toString());
   } catch (e) {
     if (context.mounted) Navigator.of(context).pop();
     if (context.mounted) toast(context, '播放失败：$e');
+  } finally {
+    hint.dispose();
+  }
+}
+
+/// 手动重新刮削（刮削引擎 v3：TMDB / 豆瓣 / 猫眼 / WMDB）。
+Future<void> _rescrape(BuildContext context, Item it) async {
+  final hint = ValueNotifier<String>('正在刮削…');
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => AlertDialog(
+      backgroundColor: C.panel,
+      content: Row(
+        children: [
+          const SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: ValueListenableBuilder<String>(
+              valueListenable: hint,
+              builder: (_, v, __) => Text(v,
+                  style: const TextStyle(color: C.text2, fontSize: 13)),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+  try {
+    final m = await ScrapeEngine.match(it);
+    if (context.mounted) Navigator.of(context).pop();
+    if (m == null) {
+      if (context.mounted) toast(context, '没找到匹配的影视信息');
+      return;
+    }
+    if (!context.mounted) return;
+    final year = m.year == null ? '' : '${m.year} · ';
+    final ok = await confirm(
+      context,
+      title: '匹配到《${m.title}》',
+      message: '$year${m.provider} · 匹配度 ${(m.sim * 100).round()}%\n是否应用到《${it.title}》？',
+      ok: '应用',
+    );
+    if (!ok || !context.mounted) return;
+    await ScrapeEngine.apply(it, m);
+    if (context.mounted) {
+      toast(context, '已更新影视信息');
+      Navigator.of(context).pop();
+    }
+  } catch (e) {
+    if (context.mounted) Navigator.of(context).pop();
+    if (context.mounted) toast(context, '刮削失败：$e');
   } finally {
     hint.dispose();
   }
